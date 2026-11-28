@@ -197,6 +197,36 @@
   font-weight: 700;
 }
 
+/* 点差（自分 − 相手）。横に並べて、回した枠でも1行で収める */
+.mjb-gaps {
+  display: flex;
+  gap: 14px;
+  max-width: 100%;
+}
+
+.mjb-gap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.mjb-gap-name {
+  max-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #bbb;
+}
+
+.mjb-gap .plus { color: #2ecc71; }
+.mjb-gap .minus { color: #e74c3c; }
+
 /* リーチ棒（白い棒に赤い点） */
 .mjb-stick {
   display: inline-block;
@@ -284,6 +314,8 @@
 }
 
 .mjb-btn.primary { background: #27ae60; }
+.mjb-btn.wide { grid-column: 1 / -1; }
+.mjb-btn.on { background: #2980b9; }
 .mjb-btn.danger { background: #c0392b; }
 .mjb-btn.ghost { background: transparent; border: 1px solid rgba(255, 255, 255, 0.2); }
 .mjb-btn.small { padding: 6px 10px; font-size: 0.8rem; }

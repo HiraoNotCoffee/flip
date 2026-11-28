@@ -88,6 +88,8 @@ function useWakeLock() {
 export function MahjongBoard() {
   const [{ board, history }, setSaved] = useState<Saved>(load)
   const [mode, setMode] = useState<Mode>({ kind: 'idle' })
+  // 点差を出している間は、各自の枠に「自分 − 相手」を出す
+  const [showGap, setShowGap] = useState(false)
   useWakeLock()
 
   useEffect(() => {
@@ -140,6 +142,21 @@ export function MahjongBoard() {
                 <span className="mjb-name">{nameOf(seat)}</span>
               </div>
               <div className="mjb-points">{formatK(board.points[seat])}</div>
+              {showGap ? (
+                <div className="mjb-gaps">
+                  {SEATS.filter(o => o !== seat).map(o => {
+                    const gap = board.points[seat] - board.points[o]
+                    return (
+                      <span key={o} className="mjb-gap">
+                        <span className="mjb-gap-name">
+                          {WINDS[seatWind(board, o)]} {nameOf(o)}
+                        </span>
+                        <span className={gap > 0 ? 'plus' : gap < 0 ? 'minus' : ''}>{signed(gap)}</span>
+                      </span>
+                    )
+                  })}
+                </div>
+              ) : (
               <div className="mjb-seat-bottom">
                 <span className={`mjb-diff ${board.points[seat] - board.startPoints >= 0 ? 'plus' : 'minus'}`}>
                   {signed(board.points[seat] - board.startPoints)}
@@ -162,6 +179,7 @@ export function MahjongBoard() {
                   )}
                 </button>
               </div>
+              )}
             </div>
           </div>
         )
@@ -199,6 +217,9 @@ export function MahjongBoard() {
             </button>
             <button className="mjb-btn" onClick={() => setMode({ kind: 'settings' })}>
               設定
+            </button>
+            <button className={`mjb-btn wide ${showGap ? 'on' : ''}`} onClick={() => setShowGap(v => !v)}>
+              {showGap ? '点差を隠す' : '点差'}
             </button>
           </div>
         ) : (
