@@ -5,6 +5,9 @@ import {
   WINDS,
   HONBA_POINTS,
   adjustPoints,
+  applyAbortiveDraw,
+  applyChombo,
+  chomboPayments,
   formatPoints,
   applyDraw,
   applyRon,
@@ -58,6 +61,7 @@ type Mode =
   | { kind: 'score'; winner: number; loser: number | null }
   | { kind: 'draw' }
   | { kind: 'settings' }
+  | { kind: 'other' }
 
 /** 開いている間は画面を消さない（タブを戻したら取り直す） */
 function useWakeLock() {
@@ -218,8 +222,11 @@ export function MahjongBoard() {
             <button className="mjb-btn" onClick={() => setMode({ kind: 'settings' })}>
               設定
             </button>
-            <button className={`mjb-btn wide ${showGap ? 'on' : ''}`} onClick={() => setShowGap(v => !v)}>
-              {showGap ? '点差を隠す' : '点差'}
+            <button className="mjb-btn" onClick={() => setMode({ kind: 'other' })}>
+              その他
+            </button>
+            <button className={`mjb-btn ${showGap ? 'on' : ''}`} onClick={() => setShowGap(v => !v)}>
+              {showGap ? '点差を消す' : '点差'}
             </button>
           </div>
         ) : (
@@ -251,6 +258,17 @@ export function MahjongBoard() {
           onCancel={() => setMode({ kind: 'idle' })}
           onApply={tenpai => {
             commit(applyDraw(board, tenpai))
+            setMode({ kind: 'idle' })
+          }}
+        />
+      )}
+      {mode.kind === 'other' && (
+        <OtherDialog
+          board={board}
+          nameOf={nameOf}
+          onCancel={() => setMode({ kind: 'idle' })}
+          onApply={next => {
+            commit(next)
             setMode({ kind: 'idle' })
           }}
         />
@@ -384,6 +402,69 @@ function DrawDialog({
           </button>
           <button className="mjb-btn primary" onClick={() => onApply(tenpai)}>
             決定
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// -------------------------------------------------- チョンボ・途中流局
+function OtherDialog({
+  board,
+  nameOf,
+  onCancel,
+  onApply,
+}: {
+  board: BoardState
+  nameOf: (seat: number) => string
+  onCancel: () => void
+  onApply: (next: BoardState) => void
+}) {
+  const [chombo, setChombo] = useState<number | null>(null)
+  let chomboText = 'チョンボした人を選んでください'
+  if (chombo !== null) {
+    const pay = chomboPayments(board, chombo)
+    chomboText =
+      'each' in pay
+        ? `親のチョンボ：2人に ${formatPoints(pay.each)} ずつ`
+        : `子のチョンボ：親に ${formatPoints(pay.fromDealer)}、子に ${formatPoints(pay.fromChild)}`
+  }
+  return (
+    <div className="mjb-overlay" onClick={onCancel}>
+      <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
+        <div className="mjb-dialog-title">チョンボ（満貫払い）</div>
+        <div className="mjb-list">
+          {SEATS.map(seat => (
+            <button
+              key={seat}
+              className={`mjb-pill wide ${chombo === seat ? 'on' : ''}`}
+              onClick={() => setChombo(seat)}
+            >
+              {WINDS[seatWind(board, seat)]} {nameOf(seat)}
+              {seat === board.dealer && <span className="mjb-oya small">親</span>}
+            </button>
+          ))}
+        </div>
+        <div className="mjb-result">{chomboText}</div>
+        <p className="mjb-note">同じ局をやり直します（本場・親はそのまま）。この局のリーチ棒は本人に戻します。</p>
+        <button
+          className="mjb-btn danger"
+          disabled={chombo === null}
+          onClick={() => chombo !== null && onApply(applyChombo(board, chombo))}
+        >
+          チョンボで決定
+        </button>
+
+        <div className="mjb-dialog-title" style={{ marginTop: 8 }}>途中流局</div>
+        <p className="mjb-note">九種九牌など。親はそのままで本場を積み、リーチ棒は供託に残します。</p>
+        <button className="mjb-btn" onClick={() => onApply(applyAbortiveDraw(board))}>
+          途中流局で決定
+        </button>
+
+        <div className="mjb-dialog-actions">
+          <button className="mjb-btn ghost" onClick={onCancel}>
+            やめる
           </button>
         </div>
       </div>
