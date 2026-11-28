@@ -1,5 +1,3 @@
-import { SANMA_TABLE } from './sanma'
-
 // 麻雀点数管理（3人打ち。卓に置きっぱなしにする点棒の代わり）の計算。
 // 席の番号は 0=手前 1=右 2=左（反時計回りに打つ順）。
 
@@ -124,30 +122,21 @@ export function applyDraw(state: BoardState, tenpai: boolean[]): BoardState {
   return finishHand({ ...state, points }, tenpai[state.dealer], true)
 }
 
-/** チョンボで払う点（満貫を払う）。親は2人に each ずつ、子は親に fromDealer・子に fromChild */
-export type ChomboPay = { each: number } | { fromChild: number; fromDealer: number }
-
-export function chomboPayments(state: BoardState, seat: number): ChomboPay {
-  const mangan = SANMA_TABLE.find(r => r.label === '満貫')!
-  if (seat === state.dealer) return { each: mangan.dealer.tsumo }
-  const [fromChild, fromDealer] = mangan.child.tsumo
-  return { fromChild, fromDealer }
-}
+/** チョンボで払う点。親でも子でも、ほかの2人にこの点ずつ */
+export const CHOMBO_EACH = 4000
 
 /**
- * チョンボ。満貫を払い、同じ局をやり直す（本場も親もそのまま）。
+ * チョンボ。ほかの2人に 4000点ずつ払い、同じ局をやり直す（本場も親もそのまま）。
  * この局に出したリーチ棒は本人に戻す。
  */
 export function applyChombo(state: BoardState, seat: number): BoardState {
-  const pay = chomboPayments(state, seat)
   // この局のリーチ棒を本人に戻す
   const points = state.points.map((p, i) => (state.riichi[i] > 0 ? p + 1000 : p))
   const backs = state.riichi.filter(r => r > 0).length
   for (let i = 0; i < PLAYERS; i++) {
     if (i === seat) continue
-    const get = 'each' in pay ? pay.each : i === state.dealer ? pay.fromDealer : pay.fromChild
-    points[i] += get
-    points[seat] -= get
+    points[i] += CHOMBO_EACH
+    points[seat] -= CHOMBO_EACH
   }
   return { ...state, points, kyotaku: Math.max(0, state.kyotaku - backs), riichi: fill(0) }
 }

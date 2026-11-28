@@ -7,7 +7,7 @@ import {
   adjustPoints,
   applyAbortiveDraw,
   applyChombo,
-  chomboPayments,
+  CHOMBO_EACH,
   formatPoints,
   applyDraw,
   applyRon,
@@ -422,18 +422,14 @@ function OtherDialog({
   onApply: (next: BoardState) => void
 }) {
   const [chombo, setChombo] = useState<number | null>(null)
-  let chomboText = 'チョンボした人を選んでください'
-  if (chombo !== null) {
-    const pay = chomboPayments(board, chombo)
-    chomboText =
-      'each' in pay
-        ? `親のチョンボ：2人に ${formatPoints(pay.each)} ずつ`
-        : `子のチョンボ：親に ${formatPoints(pay.fromDealer)}、子に ${formatPoints(pay.fromChild)}`
-  }
+  const chomboText =
+    chombo === null
+      ? 'チョンボした人を選んでください'
+      : `${nameOf(chombo)} が2人に ${formatPoints(CHOMBO_EACH)} ずつ払う`
   return (
     <div className="mjb-overlay" onClick={onCancel}>
       <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
-        <div className="mjb-dialog-title">チョンボ（満貫払い）</div>
+        <div className="mjb-dialog-title">チョンボ（2人に4,000ずつ）</div>
         <div className="mjb-list">
           {SEATS.map(seat => (
             <button

@@ -69,15 +69,15 @@ describe('麻雀点数管理（3人打ち）', () => {
     expect(formatPoints(-4000)).toBe('-4,000')
   })
 
-  it('チョンボは満貫払いで、同じ局をやり直してリーチ棒は戻す', () => {
+  it('チョンボは2人に4000ずつで、同じ局をやり直してリーチ棒は戻す', () => {
     let s = toggleRiichi(newBoard(), 1)
     s = applyChombo(s, 2)
-    // 子のチョンボ: 親(0)に 5000、子(1)に 3000。1 のリーチ棒は戻る
-    expect(s.points).toEqual([40000, 38000, 27000])
+    // 子のチョンボ: 2人に 4000 ずつ。1 のリーチ棒は戻る
+    expect(s.points).toEqual([39000, 39000, 27000])
     expect([s.kyotaku, s.honba, s.dealer, s.kyoku]).toEqual([0, 0, 0, 1])
     expect(s.riichi).toEqual([0, 0, 0])
     s = applyChombo(newBoard(), 0)
-    expect(s.points).toEqual([23000, 41000, 41000])
+    expect(s.points).toEqual([27000, 39000, 39000])
   })
 
   it('途中流局は親そのままで本場が積まれ、供託は残る', () => {
