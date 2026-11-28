@@ -122,9 +122,9 @@ export function applyDraw(state: BoardState, tenpai: boolean[]): BoardState {
   return finishHand({ ...state, points }, tenpai[state.dealer], true)
 }
 
-/** 1000点単位で表示する（35000 → "35"、1500 → "1.5"） */
-export function formatK(n: number): string {
-  return String(Math.round(n / 100) / 10)
+/** 点数の表示（35000 → "35,000"） */
+export function formatPoints(n: number): string {
+  return n.toLocaleString('ja-JP')
 }
 
 /** 点数を手で直す */

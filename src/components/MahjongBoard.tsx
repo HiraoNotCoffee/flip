@@ -5,7 +5,7 @@ import {
   WINDS,
   HONBA_POINTS,
   adjustPoints,
-  formatK,
+  formatPoints,
   applyDraw,
   applyRon,
   applyTsumo,
@@ -141,7 +141,7 @@ export function MahjongBoard() {
                 {isDealer && <span className="mjb-oya">親</span>}
                 <span className="mjb-name">{nameOf(seat)}</span>
               </div>
-              <div className="mjb-points">{formatK(board.points[seat])}</div>
+              <div className="mjb-points">{formatPoints(board.points[seat])}</div>
               {showGap ? (
                 <div className="mjb-gaps">
                   {SEATS.filter(o => o !== seat).map(o => {
@@ -263,7 +263,7 @@ export function MahjongBoard() {
 }
 
 function signed(n: number) {
-  return n > 0 ? `+${formatK(n)}` : formatK(n)
+  return n > 0 ? `+${formatPoints(n)}` : formatPoints(n)
 }
 
 // -------------------------------------------------- 和了の点数
@@ -289,24 +289,24 @@ function ScoreDialog({
 
   let result: { next: BoardState; text: string } | null = null
   if (row) {
-    const extra = board.kyotaku > 0 ? `  供託 +${formatK(board.kyotaku * 1000)}` : ''
+    const extra = board.kyotaku > 0 ? `  供託 +${formatPoints(board.kyotaku * 1000)}` : ''
     if (ron) {
       const amount = isDealer ? row.dealer.ron : row.child.ron
-      const honba = board.honba > 0 ? `（${board.honba}本場 +${formatK(board.honba * HONBA_POINTS)}）` : ''
+      const honba = board.honba > 0 ? `（${board.honba}本場 +${formatPoints(board.honba * HONBA_POINTS)}）` : ''
       result = {
         next: applyRon(board, winner, loser, amount),
-        text: `${formatK(amount)}${honba}${extra}`,
+        text: `${formatPoints(amount)}${honba}${extra}`,
       }
     } else if (isDealer) {
       const each = row.dealer.tsumo
-      const honba = board.honba > 0 ? `（${board.honba}本場 各+${formatK(board.honba * HONBA_POINTS)}）` : ''
-      result = { next: applyTsumo(board, winner, each, 0), text: `${formatK(each)}オール${honba}${extra}` }
+      const honba = board.honba > 0 ? `（${board.honba}本場 各+${formatPoints(board.honba * HONBA_POINTS)}）` : ''
+      result = { next: applyTsumo(board, winner, each, 0), text: `${formatPoints(each)}オール${honba}${extra}` }
     } else {
       const [c, d] = row.child.tsumo
-      const honba = board.honba > 0 ? `（${board.honba}本場 各+${formatK(board.honba * HONBA_POINTS)}）` : ''
+      const honba = board.honba > 0 ? `（${board.honba}本場 各+${formatPoints(board.honba * HONBA_POINTS)}）` : ''
       result = {
         next: applyTsumo(board, winner, c, d),
-        text: `子 ${formatK(c)} / 親 ${formatK(d)}${honba}${extra}`,
+        text: `子 ${formatPoints(c)} / 親 ${formatPoints(d)}${honba}${extra}`,
       }
     }
   }
@@ -375,7 +375,7 @@ function DrawDialog({
           ))}
         </div>
         <div className="mjb-result">
-          {n === 0 || n === PLAYERS ? '点数の移動なし' : `テンパイ +${formatK(3000 / n)}  ノーテン −${formatK(3000 / (PLAYERS - n))}`}
+          {n === 0 || n === PLAYERS ? '点数の移動なし' : `テンパイ +${formatPoints(3000 / n)}  ノーテン −${formatPoints(3000 / (PLAYERS - n))}`}
           {tenpai[board.dealer] ? '　親は続く' : '　親が流れる'}
         </div>
         <div className="mjb-dialog-actions">
@@ -429,7 +429,7 @@ function SettingsDialog({
       <div className="mjb-dialog settings" onClick={e => e.stopPropagation()}>
         <div className="mjb-dialog-title">設定</div>
 
-        <div className="mjb-dialog-sub">名前（手前 → 右 → 左 の順に打つ）・点数の手直し（1000点単位）</div>
+        <div className="mjb-dialog-sub">名前（手前 → 右 → 左 の順に打つ）・点数の手直し</div>
         <PastPlayersBar list={past.list} used={names} onPick={pick} onForget={past.forget} />
         <div className="mjb-names">
           {SEAT_LABELS.map((label, i) => (
@@ -450,7 +450,7 @@ function SettingsDialog({
               <input
                 className="mjb-adjust"
                 inputMode="text"
-                placeholder="±"
+                placeholder="±点"
                 value={adjust[i]}
                 onChange={e => setAdjust(a => a.map((v, j) => (j === i ? e.target.value : v)))}
               />
@@ -458,7 +458,7 @@ function SettingsDialog({
                 className="mjb-btn small"
                 disabled={!Number(adjust[i])}
                 onClick={() => {
-                  onChange(adjustPoints({ ...board, names }, i, Math.round(Number(adjust[i]) * 10) * 100))
+                  onChange(adjustPoints({ ...board, names }, i, Math.round(Number(adjust[i]))))
                   setAdjust(a => a.map((v, j) => (j === i ? '' : v)))
                 }}
               >
@@ -517,7 +517,7 @@ function SettingsDialog({
           <select value={start} onChange={e => setStart(Number(e.target.value))}>
             {[35000, 40000, 30000, 25000].map(p => (
               <option key={p} value={p}>
-                {formatK(p)}
+                {formatPoints(p)}
               </option>
             ))}
           </select>

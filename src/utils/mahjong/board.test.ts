@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatK, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
+import { formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -63,10 +63,10 @@ describe('麻雀点数管理（3人打ち）', () => {
     expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([0, 35000, 0])
   })
 
-  it('1000点単位の表示', () => {
-    expect(formatK(35000)).toBe('35')
-    expect(formatK(1500)).toBe('1.5')
-    expect(formatK(-4000)).toBe('-4')
+  it('点数の表示', () => {
+    expect(formatPoints(35000)).toBe('35,000')
+    expect(formatPoints(1500)).toBe('1,500')
+    expect(formatPoints(-4000)).toBe('-4,000')
   })
 
   it('東3局のあとは南1局', () => {
