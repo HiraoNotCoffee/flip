@@ -112,13 +112,15 @@ export function applyTsumo(
   return finishHand({ ...state, points, kyotaku: 0 }, dealerWins, false)
 }
 
-/** 流局。ノーテン罰符は全部で 3000点。親がテンパイなら連荘 */
+/** 流局でノーテンの人がテンパイの人それぞれに払う点 */
+export const NOTEN_EACH = 1000
+
+/** 流局。ノーテンの人がテンパイの人それぞれに 1000点ずつ払う。親がテンパイなら連荘 */
 export function applyDraw(state: BoardState, tenpai: boolean[]): BoardState {
-  const n = tenpai.filter(Boolean).length
-  const points =
-    n === 0 || n === PLAYERS
-      ? state.points
-      : state.points.map((p, i) => (tenpai[i] ? p + 3000 / n : p - 3000 / (PLAYERS - n)))
+  const t = tenpai.filter(Boolean).length
+  const points = state.points.map((p, i) =>
+    tenpai[i] ? p + (PLAYERS - t) * NOTEN_EACH : p - t * NOTEN_EACH,
+  )
   return finishHand({ ...state, points }, tenpai[state.dealer], true)
 }
 

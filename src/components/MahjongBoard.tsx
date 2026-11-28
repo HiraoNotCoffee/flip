@@ -8,6 +8,7 @@ import {
   applyAbortiveDraw,
   applyChombo,
   CHOMBO_EACH,
+  NOTEN_EACH,
   formatPoints,
   applyDraw,
   applyRon,
@@ -393,7 +394,7 @@ function DrawDialog({
           ))}
         </div>
         <div className="mjb-result">
-          {n === 0 || n === PLAYERS ? '点数の移動なし' : `テンパイ +${formatPoints(3000 / n)}  ノーテン −${formatPoints(3000 / (PLAYERS - n))}`}
+          {n === 0 || n === PLAYERS ? '点数の移動なし' : `テンパイ +${formatPoints((PLAYERS - n) * NOTEN_EACH)}  ノーテン −${formatPoints(n * NOTEN_EACH)}`}
           {tenpai[board.dealer] ? '　親は続く' : '　親が流れる'}
         </div>
         <div className="mjb-dialog-actions">

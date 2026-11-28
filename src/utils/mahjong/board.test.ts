@@ -44,12 +44,14 @@ describe('麻雀点数管理（3人打ち）', () => {
   })
 
   it('流局のノーテン罰符と親の移動', () => {
+    // ノーテンの2人がテンパイの1人に 1000 ずつ
     let s = applyDraw(newBoard(), [false, true, false])
-    expect(s.points).toEqual([33500, 38000, 33500])
+    expect(s.points).toEqual([34000, 37000, 34000])
     expect(s.dealer).toBe(1)
     expect(s.honba).toBe(1)
+    // ノーテンの1人がテンパイの2人に 1000 ずつ
     s = applyDraw(s, [true, true, false])
-    expect(s.points).toEqual([35000, 39500, 30500])
+    expect(s.points).toEqual([35000, 38000, 32000])
     expect(s.dealer).toBe(1)
     expect(s.honba).toBe(2)
   })
