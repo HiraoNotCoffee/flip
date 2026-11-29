@@ -56,11 +56,11 @@ describe('麻雀点数管理（3人打ち）', () => {
     expect(s.honba).toBe(2)
   })
 
-  it('リーチ → ダブリー → 取り消し', () => {
+  it('リーチ → オープンリーチ → 取り消し', () => {
     let s = toggleRiichi(newBoard(), 0)
     expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([1, 34000, 1])
     s = toggleRiichi(s, 0)
-    // ダブリーは 2000点
+    // オープンリーチは 2000点
     expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([2, 33000, 2])
     s = toggleRiichi(s, 0)
     expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([0, 35000, 0])
@@ -83,7 +83,7 @@ describe('麻雀点数管理（3人打ち）', () => {
     expect(s.points).toEqual([27000, 39000, 39000])
   })
 
-  it('ダブリーの棒は2本で、和了者が2000貰い、チョンボなら2本戻る', () => {
+  it('オープンリーチの棒は2本で、和了者が2000貰い、チョンボなら2本戻る', () => {
     let s = toggleRiichi(toggleRiichi(newBoard(), 2), 2)
     expect(s.points[2]).toBe(33000)
     const won = applyRon(s, 1, 0, 1000)

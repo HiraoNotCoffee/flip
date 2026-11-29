@@ -221,7 +221,7 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
                   ) : (
                     <>
                       <span className="mjb-stick" />
-                      {board.riichi[seat] === 2 && <span className="mjb-double">W</span>}
+                      {board.riichi[seat] === 2 && <span className="mjb-double">オープン</span>}
                     </>
                   )}
                 </button>
@@ -403,7 +403,7 @@ function ScoreDialog({
         </div>
         {board.riichi[winner] > 0 && (
           <div className="mjb-reminder">
-            {board.riichi[winner] === 2 ? 'ダブリー（2翻）' : 'リーチ（1翻）'}も翻に入れてください
+            {board.riichi[winner] === 2 ? 'オープンリーチ（2翻）' : 'リーチ（1翻）'}も翻に入れてください
           </div>
         )}
         <div className="mjb-grid">

@@ -19,7 +19,7 @@ export interface BoardState {
   honba: number
   /** 供託のリーチ棒の本数 */
   kyotaku: number
-  /** この局のリーチ 0=なし 1=リーチ 2=ダブリー */
+  /** この局のリーチ 0=なし 1=リーチ 2=オープンリーチ */
   riichi: number[]
   /** この半荘を収支計算に記録したか */
   recorded?: boolean
@@ -89,8 +89,8 @@ function finishHand(state: BoardState, dealerKeeps: boolean, honbaUp: boolean): 
 }
 
 /**
- * リーチ → ダブリー → 取り消し、の順に切り替える。
- * リーチは棒 1本（1000点）、ダブリーは 2本（2000点）。riichi の値がそのまま本数
+ * リーチ → オープンリーチ → 取り消し、の順に切り替える。
+ * リーチは棒 1本（1000点）、オープンリーチは 2本（2000点）。riichi の値がそのまま本数
  */
 export function toggleRiichi(state: BoardState, seat: number): BoardState {
   const now = state.riichi[seat]
@@ -155,7 +155,7 @@ export const CHOMBO_EACH = 4000
  * この局に出したリーチ棒は本人に戻す。
  */
 export function applyChombo(state: BoardState, seat: number): BoardState {
-  // この局のリーチ棒を本人に戻す（ダブリーは 2本）
+  // この局のリーチ棒を本人に戻す（オープンリーチは 2本）
   const points = state.points.map((p, i) => p + state.riichi[i] * 1000)
   const backs = state.riichi.reduce((a, b) => a + b, 0)
   for (let i = 0; i < PLAYERS; i++) {
