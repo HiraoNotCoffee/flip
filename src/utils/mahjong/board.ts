@@ -68,16 +68,19 @@ function finishHand(state: BoardState, dealerKeeps: boolean, honbaUp: boolean): 
   }
 }
 
-/** リーチ → ダブリー → 取り消し、の順に切り替える。棒はどちらも 1000点 */
+/**
+ * リーチ → ダブリー → 取り消し、の順に切り替える。
+ * リーチは棒 1本（1000点）、ダブリーは 2本（2000点）。riichi の値がそのまま本数
+ */
 export function toggleRiichi(state: BoardState, seat: number): BoardState {
   const now = state.riichi[seat]
   const next = (now + 1) % 3
-  const delta = now === 0 ? -1000 : next === 0 ? 1000 : 0
+  const sticks = next - now
   return {
     ...state,
     riichi: state.riichi.map((r, i) => (i === seat ? next : r)),
-    points: state.points.map((p, i) => (i === seat ? p + delta : p)),
-    kyotaku: Math.max(0, state.kyotaku - delta / 1000),
+    points: state.points.map((p, i) => (i === seat ? p - sticks * 1000 : p)),
+    kyotaku: Math.max(0, state.kyotaku + sticks),
   }
 }
 
@@ -132,9 +135,9 @@ export const CHOMBO_EACH = 4000
  * この局に出したリーチ棒は本人に戻す。
  */
 export function applyChombo(state: BoardState, seat: number): BoardState {
-  // この局のリーチ棒を本人に戻す
-  const points = state.points.map((p, i) => (state.riichi[i] > 0 ? p + 1000 : p))
-  const backs = state.riichi.filter(r => r > 0).length
+  // この局のリーチ棒を本人に戻す（ダブリーは 2本）
+  const points = state.points.map((p, i) => p + state.riichi[i] * 1000)
+  const backs = state.riichi.reduce((a, b) => a + b, 0)
   for (let i = 0; i < PLAYERS; i++) {
     if (i === seat) continue
     points[i] += CHOMBO_EACH

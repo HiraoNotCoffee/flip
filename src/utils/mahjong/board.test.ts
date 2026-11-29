@@ -60,7 +60,8 @@ describe('麻雀点数管理（3人打ち）', () => {
     let s = toggleRiichi(newBoard(), 0)
     expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([1, 34000, 1])
     s = toggleRiichi(s, 0)
-    expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([2, 34000, 1])
+    // ダブリーは 2000点
+    expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([2, 33000, 2])
     s = toggleRiichi(s, 0)
     expect([s.riichi[0], s.points[0], s.kyotaku]).toEqual([0, 35000, 0])
   })
@@ -80,6 +81,16 @@ describe('麻雀点数管理（3人打ち）', () => {
     expect(s.riichi).toEqual([0, 0, 0])
     s = applyChombo(newBoard(), 0)
     expect(s.points).toEqual([27000, 39000, 39000])
+  })
+
+  it('ダブリーの棒は2本で、和了者が2000貰い、チョンボなら2本戻る', () => {
+    let s = toggleRiichi(toggleRiichi(newBoard(), 2), 2)
+    expect(s.points[2]).toBe(33000)
+    const won = applyRon(s, 1, 0, 1000)
+    expect(won.points[1]).toBe(35000 + 1000 + 2000)
+    s = applyChombo(s, 0)
+    expect(s.points[2]).toBe(35000 + 4000)
+    expect(s.kyotaku).toBe(0)
   })
 
   it('途中流局は親そのままで本場が積まれ、供託は残る', () => {
