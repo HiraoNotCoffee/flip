@@ -547,7 +547,7 @@ function App() {
       ) : page === 'mjledger' ? (
         <MahjongLedger />
       ) : page === 'mjboard' ? (
-        <MahjongBoard />
+        <MahjongBoard onOpenLedger={() => selectPage('mjledger')} />
       ) : page === 'mjtable' ? (
         <MahjongScoreTable />
       ) : page === 'mjwaits' ? (

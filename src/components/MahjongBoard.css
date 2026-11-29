@@ -478,3 +478,44 @@
   font-size: 0.75rem;
   color: #777;
 }
+
+/* -------------------------------------------------- 記録 */
+.mjb-btn.record { background: #8e44ad; }
+.mjb-btn.record.done { background: rgba(142, 68, 173, 0.35); }
+
+.mjb-result-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.mjb-result-table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mjb-rank { width: 3em; color: #aaa; font-size: 0.85rem; }
+.mjb-rname { font-weight: 700; }
+.mjb-rpoints { text-align: right; color: #ccc; }
+.mjb-rscore { text-align: right; width: 4.5em; font-weight: 800; font-size: 1.05rem; }
+.mjb-rscore.plus { color: #2ecc71; }
+.mjb-rscore.minus { color: #e74c3c; }
+
+.mjb-num {
+  width: 90px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: white;
+  font-size: 0.9rem;
+  text-align: right;
+}
+
+.mjb-num.small { width: 64px; }
+
+.mjb-warn {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #f39c12;
+}

@@ -24,6 +24,7 @@ import { dateStamp, saveCanvasImage } from '../utils/resultImage'
 import './MahjongLedger.css'
 import { PastPlayersBar } from './PastPlayers'
 import { usePastPlayers } from '../hooks/usePastPlayers'
+import { takeLedgerEntries, type LedgerEntry } from '../utils/ledgerInbox'
 
 interface SheetData {
   names: string[]
@@ -123,6 +124,53 @@ function parseSheet(json: string): SheetData | null {
     // 壊れていたら読めなかったことにする
   }
   return null
+}
+
+/**
+ * 三麻 点数管理から届いた結果を1行ずつ足す。列は名前で合わせ、
+ * いない人は名前が空の列に入れ、それも無ければ列を足す。
+ */
+function appendEntries(data: SheetData, entries: LedgerEntry[]): SheetData {
+  let next = data
+  for (const entry of entries) {
+    const names = [...next.names]
+    const cols = entry.names.map(name => {
+      const wanted = name.trim()
+      let c = names.findIndex(n => n.trim() === wanted)
+      // 入れた列にはすぐ名前を書くので、同じ空き列を二度使うことはない
+      if (c < 0) c = names.findIndex(n => n.trim() === '')
+      if (c < 0 && names.length < MAX_PLAYERS) {
+        names.push('')
+        c = names.length - 1
+      }
+      if (c >= 0) names[c] = wanted
+      return c
+    })
+    const columns = names.length
+    const widen = <T,>(arr: T[], v: T) => [...arr, ...Array.from({ length: columns - arr.length }, () => v)]
+    const row = emptyRow(columns)
+    cols.forEach((c, i) => {
+      if (c >= 0) row[c] = entry.scores[i]
+    })
+    const rows = next.rows.map(r => widen(r, null as Cell))
+    // 最後に書いてある行の次（空いていれば）に入れる。いちばん下には空の行を残す
+    let last = -1
+    rows.forEach((r, i) => {
+      if (r.some(v => v !== null)) last = i
+    })
+    if (last + 1 < rows.length) rows[last + 1] = row
+    else rows.push(row)
+    if (rows[rows.length - 1].some(v => v !== null)) rows.push(emptyRow(columns))
+    next = {
+      ...next,
+      names,
+      rows,
+      venuePaid: widen(next.venuePaid, 0),
+      venueHours: widen(next.venueHours, null as Cell),
+      chips: widen(next.chips, 0),
+    }
+  }
+  return next
 }
 
 function loadData(): SheetData {
@@ -365,6 +413,16 @@ function useFollowingHeader(scrollEl: HTMLElement | null) {
 
 export function MahjongLedger() {
   const [data, setData] = useState<SheetData>(loadData)
+
+  // 三麻 点数管理で「記録」した結果を表に足す（足したことが共有にも流れるよう、開いた後に入れる）
+  useEffect(() => {
+    const pull = () => {
+      const entries = takeLedgerEntries()
+      if (entries.length > 0) setData(prev => appendEntries(prev, entries))
+    }
+    const id = window.setTimeout(pull, 0)
+    return () => window.clearTimeout(id)
+  }, [])
   const dataRef = useRef(data)
   const [method, setMethod] = useState<'minimal' | 'hub'>('minimal')
   const [confirm, setConfirm] = useState<{ kind: 'reset' } | { kind: 'row'; index: number } | null>(null)

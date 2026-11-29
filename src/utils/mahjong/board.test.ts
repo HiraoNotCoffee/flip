@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
+import { finalResult, applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -105,5 +105,24 @@ describe('麻雀点数管理（3人打ち）', () => {
     for (let i = 0; i < 3; i++) s = applyRon(s, (s.dealer + 1) % 3, s.dealer, 1000)
     expect(roundLabel(s)).toBe('南1局')
     expect(s.dealer).toBe(0)
+  })
+
+  it('半荘の結果: 返し点・ウマ・オカ・残った供託', () => {
+    const s = { ...newBoard(), points: [52000, 31000, 21000], kyotaku: 1 }
+    const r = finalResult(s, { returnPoints: 40000, uma: [10, 0, -10] })
+    expect(r.ranks).toEqual([0, 1, 2])
+    // トップ: 53000 → +13 + ウマ10 + オカ15 = 38
+    expect(r.scores).toEqual([38, -9, -29])
+    expect(r.scores.reduce((a, b) => a + b, 0)).toBe(0)
+  })
+
+  it('返し点が持ち点と同じでウマなしなら、持ち点からの差', () => {
+    const s = { ...newBoard(), points: [42000, 35000, 28000] }
+    expect(finalResult(s, { returnPoints: 35000, uma: [0, 0, 0] }).scores).toEqual([7, 0, -7])
+  })
+
+  it('同点は席の順で上', () => {
+    const s = { ...newBoard(), points: [30000, 45000, 30000] }
+    expect(finalResult(s, { returnPoints: 35000, uma: [0, 0, 0] }).ranks).toEqual([1, 0, 2])
   })
 })

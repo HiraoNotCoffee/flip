@@ -21,6 +21,8 @@ export interface BoardState {
   kyotaku: number
   /** この局のリーチ 0=なし 1=リーチ 2=ダブリー */
   riichi: number[]
+  /** この半荘を収支計算に記録したか */
+  recorded?: boolean
 }
 
 const fill = <T,>(v: T) => Array.from({ length: PLAYERS }, () => v)
@@ -159,4 +161,44 @@ export function formatPoints(n: number): string {
 /** 点数を手で直す */
 export function adjustPoints(state: BoardState, seat: number, delta: number): BoardState {
   return { ...state, points: state.points.map((p, i) => (i === seat ? p + delta : p)) }
+}
+
+// -------------------------------------------------- 半荘の結果（収支計算へ記録する）
+
+export interface ScoreRules {
+  /** 返し点（例: 40000）。持ち点との差 × 3人分がオカでトップに付く */
+  returnPoints: number
+  /** 順位ウマ（1000点単位。1位・2位・3位） */
+  uma: number[]
+}
+
+export interface FinalResult {
+  /** 各席の順位（0=トップ） */
+  ranks: number[]
+  /** 各席のスコア（1000点単位、0.1 刻み）。合計は 0 */
+  scores: number[]
+  /** 供託を足したあとの点数 */
+  points: number[]
+}
+
+/**
+ * 半荘の結果。供託が残っていればトップに付ける。同点は席の順（手前→右→左）で上。
+ * スコア = (点数 − 返し点) / 1000 + ウマ、トップにはオカ (返し点 − 持ち点) × 3 / 1000
+ */
+export function finalResult(state: BoardState, rules: ScoreRules): FinalResult {
+  const order = Array.from({ length: PLAYERS }, (_, i) => i).sort(
+    (a, b) => state.points[b] - state.points[a] || a - b,
+  )
+  const ranks = fill(0)
+  order.forEach((seat, rank) => (ranks[seat] = rank))
+  const points = state.points.map((p, i) => (ranks[i] === 0 ? p + state.kyotaku * 1000 : p))
+  const oka = ((rules.returnPoints - state.startPoints) * PLAYERS) / 1000
+  // 0.1 刻みの整数で計算して、小数の誤差を出さない
+  const tenths = points.map(
+    (p, i) =>
+      Math.round((p - rules.returnPoints) / 100) +
+      Math.round((rules.uma[ranks[i]] ?? 0) * 10) +
+      (ranks[i] === 0 ? Math.round(oka * 10) : 0),
+  )
+  return { ranks, scores: tenths.map(t => t / 10), points }
 }

@@ -9,6 +9,7 @@ import {
   applyChombo,
   CHOMBO_EACH,
   NOTEN_EACH,
+  finalResult,
   formatPoints,
   applyDraw,
   applyRon,
@@ -18,9 +19,11 @@ import {
   seatWind,
   toggleRiichi,
   type BoardState,
+  type ScoreRules,
 } from '../utils/mahjong/board'
 import { usePastPlayers } from '../hooks/usePastPlayers'
 import { PastPlayersBar } from './PastPlayers'
+import { pushLedgerEntry } from '../utils/ledgerInbox'
 import './MahjongBoard.css'
 
 // 麻雀点数管理（3人打ち）: 卓の真ん中に置きっぱなしにして、点数・親・風を見る。
@@ -31,6 +34,23 @@ const HISTORY_MAX = 100
 const SEAT_POS = ['bottom', 'right', 'left'] as const
 const SEAT_LABELS = ['手前', '右', '左']
 const SEATS = [0, 1, 2]
+
+const RULES_KEY = 'mahjong-board-rules'
+const UMA_PRESETS = [
+  [0, 0, 0],
+  [10, 0, -10],
+  [20, 0, -20],
+]
+
+function loadRules(startPoints: number): ScoreRules {
+  try {
+    const r = JSON.parse(localStorage.getItem(RULES_KEY) ?? 'null') as ScoreRules | null
+    if (r && typeof r.returnPoints === 'number' && Array.isArray(r.uma) && r.uma.length === PLAYERS) return r
+  } catch {
+    // ignore
+  }
+  return { returnPoints: startPoints, uma: [0, 0, 0] }
+}
 
 interface Saved {
   board: BoardState
@@ -63,6 +83,7 @@ type Mode =
   | { kind: 'draw' }
   | { kind: 'settings' }
   | { kind: 'other' }
+  | { kind: 'record' }
 
 /** 開いている間は画面を消さない（タブを戻したら取り直す） */
 function useWakeLock() {
@@ -90,7 +111,7 @@ function useWakeLock() {
   }, [])
 }
 
-export function MahjongBoard() {
+export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
   const [{ board, history }, setSaved] = useState<Saved>(load)
   const [mode, setMode] = useState<Mode>({ kind: 'idle' })
   // 点差を出している間は、各自の枠に「自分 − 相手」を出す
@@ -229,6 +250,12 @@ export function MahjongBoard() {
             <button className={`mjb-btn ${showGap ? 'on' : ''}`} onClick={() => setShowGap(v => !v)}>
               {showGap ? '点差を消す' : '点差'}
             </button>
+            <button
+              className={`mjb-btn wide record ${board.recorded ? 'done' : ''}`}
+              onClick={() => setMode({ kind: 'record' })}
+            >
+              {board.recorded ? '記録済み' : '記録'}
+            </button>
           </div>
         ) : (
           (picking || mode.kind === 'pickHow') && (
@@ -272,6 +299,15 @@ export function MahjongBoard() {
             commit(next)
             setMode({ kind: 'idle' })
           }}
+        />
+      )}
+      {mode.kind === 'record' && (
+        <RecordDialog
+          board={board}
+          nameOf={nameOf}
+          onClose={() => setMode({ kind: 'idle' })}
+          onChange={commit}
+          onOpenLedger={onOpenLedger}
         />
       )}
       {mode.kind === 'settings' && (
@@ -462,6 +498,167 @@ function OtherDialog({
         <div className="mjb-dialog-actions">
           <button className="mjb-btn ghost" onClick={onCancel}>
             やめる
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// -------------------------------------------------- 記録（収支計算へ）
+function RecordDialog({
+  board,
+  nameOf,
+  onClose,
+  onChange,
+  onOpenLedger,
+}: {
+  board: BoardState
+  nameOf: (seat: number) => string
+  onClose: () => void
+  onChange: (next: BoardState) => void
+  onOpenLedger?: () => void
+}) {
+  const [rules, setRules] = useState<ScoreRules>(() => loadRules(board.startPoints))
+  const [done, setDone] = useState(false)
+  const result = finalResult(board, rules)
+  const order = SEATS.slice().sort((a, b) => result.ranks[a] - result.ranks[b])
+  const missingName = board.names.some(n => n.trim() === '')
+  const umaSum = rules.uma.reduce((a, b) => a + b, 0)
+
+  const updateRules = (next: ScoreRules) => {
+    setRules(next)
+    try {
+      localStorage.setItem(RULES_KEY, JSON.stringify(next))
+    } catch {
+      // ignore
+    }
+  }
+
+  const record = () => {
+    pushLedgerEntry({ names: board.names.map(n => n.trim()), scores: result.scores })
+    onChange({ ...board, recorded: true })
+    setDone(true)
+  }
+
+  if (done) {
+    return (
+      <div className="mjb-overlay" onClick={onClose}>
+        <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
+          <div className="mjb-dialog-title">収支計算に記録しました</div>
+          <p className="mjb-note">麻雀収支計算を開くと、表のいちばん下に入ります。</p>
+          <button
+            className="mjb-btn primary"
+            onClick={() => {
+              onChange(newBoard(board.startPoints, board.names))
+              onClose()
+            }}
+          >
+            次の半荘を始める（東1局から）
+          </button>
+          {onOpenLedger && (
+            <button className="mjb-btn" onClick={onOpenLedger}>
+              麻雀収支計算を開く
+            </button>
+          )}
+          <div className="mjb-dialog-actions">
+            <button className="mjb-btn ghost" onClick={onClose}>
+              閉じる
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mjb-overlay" onClick={onClose}>
+      <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
+        <div className="mjb-dialog-title">この半荘を収支計算に記録</div>
+
+        <table className="mjb-result-table">
+          <tbody>
+            {order.map(seat => {
+              const sc = result.scores[seat]
+              return (
+                <tr key={seat}>
+                  <td className="mjb-rank">{result.ranks[seat] + 1}位</td>
+                  <td className="mjb-rname">{nameOf(seat)}</td>
+                  <td className="mjb-rpoints">{formatPoints(result.points[seat])}</td>
+                  <td className={`mjb-rscore ${sc > 0 ? 'plus' : sc < 0 ? 'minus' : ''}`}>
+                    {sc > 0 ? '+' : ''}
+                    {sc.toFixed(1)}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {board.kyotaku > 0 && <p className="mjb-note">残っている供託 {board.kyotaku}本はトップに付けました。</p>}
+
+        <div className="mjb-dialog-sub">返し点（持ち点 {formatPoints(board.startPoints)}）</div>
+        <div className="mjb-row">
+          {[board.startPoints, board.startPoints + 5000, board.startPoints + 10000].map(p => (
+            <button
+              key={p}
+              className={`mjb-pill ${rules.returnPoints === p ? 'on' : ''}`}
+              onClick={() => updateRules({ ...rules, returnPoints: p })}
+            >
+              {formatPoints(p)}
+            </button>
+          ))}
+          <input
+            className="mjb-num"
+            inputMode="numeric"
+            value={rules.returnPoints}
+            onChange={e =>
+              updateRules({ ...rules, returnPoints: Math.max(0, Math.round(Number(e.target.value) || 0)) })
+            }
+          />
+        </div>
+
+        <div className="mjb-dialog-sub">ウマ（1000点単位：1位 / 2位 / 3位）</div>
+        <div className="mjb-row">
+          {UMA_PRESETS.map(u => (
+            <button
+              key={u.join()}
+              className={`mjb-pill ${rules.uma.join() === u.join() ? 'on' : ''}`}
+              onClick={() => updateRules({ ...rules, uma: u })}
+            >
+              {u.every(v => v === 0) ? 'なし' : u.map(v => (v > 0 ? `+${v}` : String(v))).join(' / ')}
+            </button>
+          ))}
+        </div>
+        <div className="mjb-row">
+          {rules.uma.map((v, i) => (
+            <input
+              key={i}
+              className="mjb-num small"
+              inputMode="text"
+              value={v}
+              onChange={e =>
+                updateRules({ ...rules, uma: rules.uma.map((x, j) => (j === i ? Number(e.target.value) || 0 : x)) })
+              }
+            />
+          ))}
+        </div>
+        {umaSum !== 0 && (
+          <p className="mjb-warn">
+            ウマの合計が 0 になっていません（{umaSum > 0 ? '+' : ''}
+            {umaSum}）。
+          </p>
+        )}
+        {missingName && (
+          <p className="mjb-warn">設定で3人の名前を入れてください。収支計算の列とは名前で合わせます。</p>
+        )}
+        {board.recorded && <p className="mjb-warn">この半荘はもう記録しています。もう一度記録すると2行入ります。</p>}
+
+        <div className="mjb-dialog-actions">
+          <button className="mjb-btn ghost" onClick={onClose}>
+            やめる
+          </button>
+          <button className="mjb-btn primary" disabled={missingName} onClick={record}>
+            記録する
           </button>
         </div>
       </div>
