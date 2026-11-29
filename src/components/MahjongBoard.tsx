@@ -10,6 +10,7 @@ import {
   CHOMBO_EACH,
   NOTEN_EACH,
   finalResult,
+  secondFloats,
   formatPoints,
   applyDraw,
   applyRon,
@@ -35,20 +36,33 @@ const SEAT_POS = ['bottom', 'right', 'left'] as const
 const SEAT_LABELS = ['手前', '右', '左']
 const SEATS = [0, 1, 2]
 
-// いつものルール: 40000返し、ウマ 10-20（3位が1位に20・2位に10払う）
-const RULES_KEY = 'mahjong-board-rules-v2'
+// いつものルール: 40000返し、ウマ 10-20。
+// 2着が返し点以上なら +20/+10/-30（3着が払う）、届かなければ 2着も 10 払って +30/-10/-20
+const RULES_KEY = 'mahjong-board-rules-v3'
 const DEFAULT_RETURN = 40000
 const DEFAULT_UMA = [20, 10, -30]
-const UMA_PRESETS = [DEFAULT_UMA, [0, 0, 0], [10, 0, -10]]
+const DEFAULT_UMA_SUNK = [30, -10, -20]
+const UMA_PRESETS: { label: string; uma: number[]; umaSunk: number[] }[] = [
+  { label: '10-20', uma: DEFAULT_UMA, umaSunk: DEFAULT_UMA_SUNK },
+  { label: 'なし', uma: [0, 0, 0], umaSunk: [0, 0, 0] },
+]
 
 function loadRules(): ScoreRules {
   try {
     const r = JSON.parse(localStorage.getItem(RULES_KEY) ?? 'null') as ScoreRules | null
-    if (r && typeof r.returnPoints === 'number' && Array.isArray(r.uma) && r.uma.length === PLAYERS) return r
+    if (
+      r &&
+      typeof r.returnPoints === 'number' &&
+      Array.isArray(r.uma) &&
+      r.uma.length === PLAYERS &&
+      Array.isArray(r.umaSunk) &&
+      r.umaSunk.length === PLAYERS
+    )
+      return r
   } catch {
     // ignore
   }
-  return { returnPoints: DEFAULT_RETURN, uma: DEFAULT_UMA }
+  return { returnPoints: DEFAULT_RETURN, uma: DEFAULT_UMA, umaSunk: DEFAULT_UMA_SUNK }
 }
 
 interface Saved {
@@ -523,7 +537,29 @@ function RecordDialog({
   const result = finalResult(board, rules)
   const order = SEATS.slice().sort((a, b) => result.ranks[a] - result.ranks[b])
   const missingName = board.names.some(n => n.trim() === '')
-  const umaSum = rules.uma.reduce((a, b) => a + b, 0)
+  const umaSunk = rules.umaSunk ?? rules.uma
+  const floats = secondFloats(board, rules)
+  const umaOff = [rules.uma, umaSunk].some(u => u.reduce((a, b) => a + b, 0) !== 0)
+  const umaRow = (key: 'uma' | 'umaSunk', values: number[], label: string, active: boolean) => (
+    <div className={`mjb-uma-row ${active ? 'active' : ''}`}>
+      <span className="mjb-uma-label">{label}</span>
+      {values.map((v, i) => (
+        <input
+          key={i}
+          className="mjb-num small"
+          inputMode="text"
+          value={v}
+          onChange={e =>
+            updateRules({
+              ...rules,
+              umaSunk,
+              [key]: values.map((x, j) => (j === i ? Number(e.target.value) || 0 : x)),
+            })
+          }
+        />
+      ))}
+    </div>
+  )
 
   const updateRules = (next: ScoreRules) => {
     setRules(next)
@@ -618,37 +654,21 @@ function RecordDialog({
 
         <div className="mjb-dialog-sub">ウマ（1000点単位：1位 / 2位 / 3位）</div>
         <div className="mjb-row">
-          {UMA_PRESETS.map(u => (
+          {UMA_PRESETS.map(p => (
             <button
-              key={u.join()}
-              className={`mjb-pill ${rules.uma.join() === u.join() ? 'on' : ''}`}
-              onClick={() => updateRules({ ...rules, uma: u })}
+              key={p.label}
+              className={`mjb-pill ${
+                rules.uma.join() === p.uma.join() && umaSunk.join() === p.umaSunk.join() ? 'on' : ''
+              }`}
+              onClick={() => updateRules({ ...rules, uma: p.uma, umaSunk: p.umaSunk })}
             >
-              {u.every(v => v === 0)
-                ? 'なし'
-                : `${u === DEFAULT_UMA ? '10-20 ' : ''}${u.map(v => (v > 0 ? `+${v}` : String(v))).join(' / ')}`}
+              {p.label}
             </button>
           ))}
         </div>
-        <div className="mjb-row">
-          {rules.uma.map((v, i) => (
-            <input
-              key={i}
-              className="mjb-num small"
-              inputMode="text"
-              value={v}
-              onChange={e =>
-                updateRules({ ...rules, uma: rules.uma.map((x, j) => (j === i ? Number(e.target.value) || 0 : x)) })
-              }
-            />
-          ))}
-        </div>
-        {umaSum !== 0 && (
-          <p className="mjb-warn">
-            ウマの合計が 0 になっていません（{umaSum > 0 ? '+' : ''}
-            {umaSum}）。
-          </p>
-        )}
+        {umaRow('uma', rules.uma, `2着が${formatPoints(rules.returnPoints)}以上`, floats)}
+        {umaRow('umaSunk', umaSunk, `2着が${formatPoints(rules.returnPoints)}未満`, !floats)}
+        {umaOff && <p className="mjb-warn">ウマの合計が 0 になっていない行があります。</p>}
         {missingName && (
           <p className="mjb-warn">設定で3人の名前を入れてください。収支計算の列とは名前で合わせます。</p>
         )}

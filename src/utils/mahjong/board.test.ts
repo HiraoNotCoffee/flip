@@ -125,4 +125,18 @@ describe('麻雀点数管理（3人打ち）', () => {
     const s = { ...newBoard(), points: [30000, 45000, 30000] }
     expect(finalResult(s, { returnPoints: 35000, uma: [0, 0, 0] }).ranks).toEqual([1, 0, 2])
   })
+
+  it('ウマ 10-20: 2着が40000以上なら +20/+10/-30、届かなければ +30/-10/-20', () => {
+    const rules = { returnPoints: 40000, uma: [20, 10, -30], umaSunk: [30, -10, -20] }
+    // 2着 41000（浮き）: 59000-40000=19+20+15=54, 41000→1+10=11, 5000→-35-30=-65
+    const up = finalResult({ ...newBoard(), points: [59000, 41000, 5000] }, rules)
+    expect(up.scores).toEqual([54, 11, -65])
+    // 2着 40000 ちょうどは浮き
+    const just = finalResult({ ...newBoard(), points: [45000, 40000, 20000] }, rules)
+    expect(just.scores).toEqual([5 + 20 + 15, 0 + 10, -20 - 30])
+    // 2着 31000（沈み）: 53000→13+30+15=58, 31000→-9-10=-19, 21000→-19-20=-39
+    const down = finalResult({ ...newBoard(), points: [53000, 31000, 21000] }, rules)
+    expect(down.scores).toEqual([58, -19, -39])
+    expect(down.scores.reduce((a, b) => a + b, 0)).toBe(0)
+  })
 })

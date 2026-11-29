@@ -168,8 +168,16 @@ export function adjustPoints(state: BoardState, seat: number, delta: number): Bo
 export interface ScoreRules {
   /** 返し点（例: 40000）。持ち点との差 × 3人分がオカでトップに付く */
   returnPoints: number
-  /** 順位ウマ（1000点単位。1位・2位・3位） */
+  /** 順位ウマ（1000点単位。1位・2位・3位）。2着が返し点以上のとき */
   uma: number[]
+  /** 2着が返し点に届かなかったときのウマ。無ければ uma を使う */
+  umaSunk?: number[]
+}
+
+/** 2着が返し点以上か（ちょうど返し点も含む） */
+export function secondFloats(state: BoardState, rules: ScoreRules): boolean {
+  const sorted = [...state.points].sort((a, b) => b - a)
+  return sorted[1] >= rules.returnPoints
 }
 
 export interface FinalResult {
@@ -183,7 +191,8 @@ export interface FinalResult {
 
 /**
  * 半荘の結果。供託が残っていればトップに付ける。同点は席の順（手前→右→左）で上。
- * スコア = (点数 − 返し点) / 1000 + ウマ、トップにはオカ (返し点 − 持ち点) × 3 / 1000
+ * スコア = (点数 − 返し点) / 1000 + ウマ、トップにはオカ (返し点 − 持ち点) × 3 / 1000。
+ * ウマは2着が返し点以上なら uma、届かなければ umaSunk
  */
 export function finalResult(state: BoardState, rules: ScoreRules): FinalResult {
   const order = Array.from({ length: PLAYERS }, (_, i) => i).sort(
@@ -193,11 +202,12 @@ export function finalResult(state: BoardState, rules: ScoreRules): FinalResult {
   order.forEach((seat, rank) => (ranks[seat] = rank))
   const points = state.points.map((p, i) => (ranks[i] === 0 ? p + state.kyotaku * 1000 : p))
   const oka = ((rules.returnPoints - state.startPoints) * PLAYERS) / 1000
+  const uma = rules.umaSunk && !secondFloats(state, rules) ? rules.umaSunk : rules.uma
   // 0.1 刻みの整数で計算して、小数の誤差を出さない
   const tenths = points.map(
     (p, i) =>
       Math.round((p - rules.returnPoints) / 100) +
-      Math.round((rules.uma[ranks[i]] ?? 0) * 10) +
+      Math.round((uma[ranks[i]] ?? 0) * 10) +
       (ranks[i] === 0 ? Math.round(oka * 10) : 0),
   )
   return { ranks, scores: tenths.map(t => t / 10), points }

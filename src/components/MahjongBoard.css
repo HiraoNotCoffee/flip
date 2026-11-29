@@ -519,3 +519,23 @@
   font-size: 0.8rem;
   color: #f39c12;
 }
+
+.mjb-uma-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.mjb-uma-row.active {
+  border-color: #3498db;
+  background: rgba(52, 152, 219, 0.12);
+}
+
+.mjb-uma-label {
+  flex: 1;
+  font-size: 0.8rem;
+  color: #ccc;
+}
