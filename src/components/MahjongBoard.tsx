@@ -7,6 +7,8 @@ import {
   adjustPoints,
   applyAbortiveDraw,
   applyChombo,
+  chooseFirstDealer,
+  isFreshStart,
   CHOMBO_EACH,
   NOTEN_EACH,
   finalResult,
@@ -90,6 +92,7 @@ function load(): Saved {
 type Mode =
   | { kind: 'idle' }
   | { kind: 'pickWinner' }
+  | { kind: 'pickDealer' }
   | { kind: 'pickHow'; winner: number }
   | { kind: 'pickLoser'; winner: number }
   | { kind: 'score'; winner: number; loser: number | null }
@@ -152,12 +155,15 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
   const nameOf = (seat: number) => board.names[seat].trim() || `${WINDS[seatWind(board, seat)]}家`
 
   const onSeatTap = (seat: number) => {
-    if (mode.kind === 'pickWinner') setMode({ kind: 'pickHow', winner: seat })
+    if (mode.kind === 'pickDealer') {
+      commit(chooseFirstDealer(board, seat))
+      setMode({ kind: 'idle' })
+    } else if (mode.kind === 'pickWinner') setMode({ kind: 'pickHow', winner: seat })
     else if (mode.kind === 'pickLoser' && seat !== mode.winner)
       setMode({ kind: 'score', winner: mode.winner, loser: seat })
   }
 
-  const picking = mode.kind === 'pickWinner' || mode.kind === 'pickLoser'
+  const picking = mode.kind === 'pickWinner' || mode.kind === 'pickLoser' || mode.kind === 'pickDealer'
 
   return (
     <div className="mjb">
@@ -165,7 +171,9 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
         const wind = seatWind(board, seat)
         const isDealer = seat === board.dealer
         const selectable =
-          mode.kind === 'pickWinner' || (mode.kind === 'pickLoser' && seat !== mode.winner)
+          mode.kind === 'pickWinner' ||
+          mode.kind === 'pickDealer' ||
+          (mode.kind === 'pickLoser' && seat !== mode.winner)
         const isWinner = (mode.kind === 'pickLoser' || mode.kind === 'pickHow') && mode.winner === seat
         return (
           <div key={seat} className={`mjb-seat mjb-${pos}`}>
@@ -231,6 +239,7 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
           <span>供託 {board.kyotaku}</span>
         </div>
         {mode.kind === 'pickWinner' && <div className="mjb-prompt">和了った人をタップ</div>}
+        {mode.kind === 'pickDealer' && <div className="mjb-prompt">親にする人をタップ</div>}
         {mode.kind === 'pickLoser' && <div className="mjb-prompt">振り込んだ人をタップ</div>}
         {mode.kind === 'pickHow' && (
           <div className="mjb-how">
@@ -242,6 +251,11 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
               ツモ
             </button>
           </div>
+        )}
+        {mode.kind === 'idle' && isFreshStart(board) && (
+          <button className="mjb-btn dealer-pick" onClick={() => setMode({ kind: 'pickDealer' })}>
+            親を選ぶ（今は {board.names[board.dealer].trim() || SEAT_LABELS[board.dealer]}）
+          </button>
         )}
         {mode.kind === 'idle' ? (
           <div className="mjb-actions">

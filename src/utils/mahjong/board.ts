@@ -23,6 +23,8 @@ export interface BoardState {
   riichi: number[]
   /** この半荘を収支計算に記録したか */
   recorded?: boolean
+  /** 起家（東1局の親）の席。同点の順位は起家から近い順 */
+  chiicha?: number
 }
 
 const fill = <T,>(v: T) => Array.from({ length: PLAYERS }, () => v)
@@ -39,6 +41,22 @@ export function newBoard(startPoints = 35000, names: string[] = fill('')): Board
     kyotaku: 0,
     riichi: fill(0),
   }
+}
+
+/** 東1局の始まり（まだ点数が動いていない）か。このときだけ親を選び直せる */
+export function isFreshStart(state: BoardState): boolean {
+  return (
+    state.roundWind === 0 &&
+    state.kyoku === 1 &&
+    state.honba === 0 &&
+    state.kyotaku === 0 &&
+    state.points.every(p => p === state.startPoints)
+  )
+}
+
+/** 東1局の親（起家）を決める */
+export function chooseFirstDealer(state: BoardState, seat: number): BoardState {
+  return { ...state, dealer: seat, chiicha: seat }
 }
 
 /** その席の自風（0=東 1=南 2=西） */
@@ -190,13 +208,14 @@ export interface FinalResult {
 }
 
 /**
- * 半荘の結果。供託が残っていればトップに付ける。同点は席の順（手前→右→左）で上。
+ * 半荘の結果。供託が残っていればトップに付ける。同点は起家に近い人が上。
  * スコア = (点数 − 返し点) / 1000 + ウマ、トップにはオカ (返し点 − 持ち点) × 3 / 1000。
  * ウマは2着が返し点以上なら uma、届かなければ umaSunk
  */
 export function finalResult(state: BoardState, rules: ScoreRules): FinalResult {
+  const fromChiicha = (seat: number) => (seat - (state.chiicha ?? 0) + PLAYERS) % PLAYERS
   const order = Array.from({ length: PLAYERS }, (_, i) => i).sort(
-    (a, b) => state.points[b] - state.points[a] || a - b,
+    (a, b) => state.points[b] - state.points[a] || fromChiicha(a) - fromChiicha(b),
   )
   const ranks = fill(0)
   order.forEach((seat, rank) => (ranks[seat] = rank))

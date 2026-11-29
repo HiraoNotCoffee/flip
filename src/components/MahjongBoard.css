@@ -539,3 +539,12 @@
   font-size: 0.8rem;
   color: #ccc;
 }
+
+/* 東1局の始まりだけ出る「親を選ぶ」 */
+.mjb-btn.dealer-pick {
+  width: 100%;
+  max-width: 220px;
+  background: rgba(231, 76, 60, 0.25);
+  border: 1px solid rgba(231, 76, 60, 0.7);
+  font-size: 0.85rem;
+}

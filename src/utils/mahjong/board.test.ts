@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { finalResult, applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
+import { chooseFirstDealer, isFreshStart, finalResult, applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -138,5 +138,16 @@ describe('麻雀点数管理（3人打ち）', () => {
     const down = finalResult({ ...newBoard(), points: [53000, 31000, 21000] }, rules)
     expect(down.scores).toEqual([58, -19, -39])
     expect(down.scores.reduce((a, b) => a + b, 0)).toBe(0)
+  })
+
+  it('東1局の始まりだけ親を選べて、同点は起家から近い順', () => {
+    let s = newBoard()
+    expect(isFreshStart(s)).toBe(true)
+    s = chooseFirstDealer(s, 2)
+    expect([s.dealer, seatWind(s, 2), seatWind(s, 0), seatWind(s, 1)]).toEqual([2, 0, 1, 2])
+    const tie = { ...s, points: [30000, 45000, 30000] }
+    // 起家は 2 なので、2 と 0 の同点は 2 が上
+    expect(finalResult(tie, { returnPoints: 35000, uma: [0, 0, 0] }).ranks).toEqual([2, 0, 1])
+    expect(isFreshStart(applyRon(s, 0, 1, 1000))).toBe(false)
   })
 })
