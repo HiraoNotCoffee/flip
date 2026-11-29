@@ -20,6 +20,8 @@ import {
   secondFloats,
   formatPoints,
   applyDraw,
+  applyNagashi,
+  nagashiPay,
   applyRon,
   applyTsumo,
   newBoard,
@@ -28,6 +30,7 @@ import {
   toggleRiichi,
   type BoardState,
   type ScoreRules,
+  type NagashiLevel,
 } from '../utils/mahjong/board'
 import { usePastPlayers } from '../hooks/usePastPlayers'
 import { PastPlayersBar } from './PastPlayers'
@@ -353,8 +356,8 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
           board={board}
           nameOf={nameOf}
           onCancel={() => setMode({ kind: 'idle' })}
-          onApply={tenpai => {
-            commit(applyDraw(board, tenpai))
+          onApply={next => {
+            commit(next)
             setMode({ kind: 'idle' })
           }}
         />
@@ -668,6 +671,8 @@ function ScoreDialog({
 }
 
 // -------------------------------------------------- 流局
+const NAGASHI_KEY = 'mahjong-board-nagashi'
+
 function DrawDialog({
   board,
   nameOf,
@@ -677,14 +682,47 @@ function DrawDialog({
   board: BoardState
   nameOf: (seat: number) => string
   onCancel: () => void
-  onApply: (tenpai: boolean[]) => void
+  onApply: (next: BoardState) => void
 }) {
   const players = playersOf(board)
   const [tenpai, setTenpai] = useState(seatsOf(players).map(() => false))
+  // 流し満貫を達成した人
+  const [nagashi, setNagashi] = useState<number[]>([])
+  const [level, setLevel] = useState<NagashiLevel>(() => {
+    try {
+      return localStorage.getItem(NAGASHI_KEY) === 'baiman' ? 'baiman' : 'mangan'
+    } catch {
+      return 'mangan'
+    }
+  })
+  const chooseLevel = (l: NagashiLevel) => {
+    setLevel(l)
+    try {
+      localStorage.setItem(NAGASHI_KEY, l)
+    } catch {
+      // ignore
+    }
+  }
   const n = tenpai.filter(Boolean).length
   const deltas = notenDeltas(players, tenpai)
   const up = deltas.find(d => d > 0) ?? 0
   const down = deltas.find(d => d < 0) ?? 0
+
+  let text: string
+  if (nagashi.length > 0) {
+    text = nagashi
+      .map(seat => {
+        const [c, d] = nagashiPay(players, seat === board.dealer, level)
+        return seat === board.dealer
+          ? `${nameOf(seat)} ${formatPoints(c)}オール`
+          : `${nameOf(seat)} 子 ${formatPoints(c)} / 親 ${formatPoints(d)}`
+      })
+      .join('、')
+    text += '（ノーテン罰符なし）'
+  } else {
+    text = n === 0 || n === players ? '点数の移動なし' : `テンパイ +${formatPoints(up)}  ノーテン −${formatPoints(-down)}`
+  }
+
   return (
     <div className="mjb-overlay" onClick={onCancel}>
       <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
@@ -700,17 +738,47 @@ function DrawDialog({
             </button>
           ))}
         </div>
+
+        <div className="mjb-dialog-sub">流し満貫</div>
+        <div className="mjb-row">
+          {seatsOf(players).map(seat => (
+            <button
+              key={seat}
+              className={`mjb-pill ${nagashi.includes(seat) ? 'on' : ''}`}
+              onClick={() =>
+                setNagashi(list => (list.includes(seat) ? list.filter(x => x !== seat) : [...list, seat]))
+              }
+            >
+              {nameOf(seat)}
+            </button>
+          ))}
+        </div>
+        {nagashi.length > 0 && (
+          <div className="mjb-row">
+            <span className="mjb-row-label">点数</span>
+            <button className={`mjb-pill ${level === 'mangan' ? 'on' : ''}`} onClick={() => chooseLevel('mangan')}>
+              満貫
+            </button>
+            <button className={`mjb-pill ${level === 'baiman' ? 'on' : ''}`} onClick={() => chooseLevel('baiman')}>
+              倍満
+            </button>
+          </div>
+        )}
+
         <div className="mjb-result">
-          {n === 0 || n === players
-            ? '点数の移動なし'
-            : `テンパイ +${formatPoints(up)}  ノーテン −${formatPoints(-down)}`}
+          {text}
           {tenpai[board.dealer] ? '　親は続く' : '　親が流れる'}
         </div>
         <div className="mjb-dialog-actions">
           <button className="mjb-btn ghost" onClick={onCancel}>
             やめる
           </button>
-          <button className="mjb-btn primary" onClick={() => onApply(tenpai)}>
+          <button
+            className="mjb-btn primary"
+            onClick={() =>
+              onApply(nagashi.length > 0 ? applyNagashi(board, nagashi, level, tenpai) : applyDraw(board, tenpai))
+            }
+          >
             決定
           </button>
         </div>
@@ -770,7 +838,10 @@ function OtherDialog({
         </button>
 
         <div className="mjb-dialog-title" style={{ marginTop: 8 }}>途中流局</div>
-        <p className="mjb-note">九種九牌など。親はそのままで本場を積み、リーチ棒は供託に残します。</p>
+        <p className="mjb-note">
+          {players === 3 ? '九種九牌・四風連打など' : '九種九牌・四風連打・四家立直・三家和・四槓散了など'}
+          。親はそのままで本場を積み、リーチ棒は供託に残します。
+        </p>
         <button className="mjb-btn" onClick={() => onApply(applyAbortiveDraw(board))}>
           途中流局で決定
         </button>

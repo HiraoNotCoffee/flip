@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyDoubleRon, applyRonPao, applyTsumoPao, gameOver, chooseFirstDealer, isFreshStart, finalResult, applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
+import { applyNagashi, applyDoubleRon, applyRonPao, applyTsumoPao, gameOver, chooseFirstDealer, isFreshStart, finalResult, applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -228,6 +228,20 @@ describe('麻雀点数管理（4人打ち）', () => {
       { winner: 1, amount: 8000 },
     ])
     expect(s.points).toEqual([25000, 25000 + 8300, 25000 + 2000, 25000 - 10300])
+  })
+})
+
+describe('流し満貫', () => {
+  it('三麻の子の流し満貫: 子3000・親5000、罰符なし、親はテンパイなら続く', () => {
+    const s = applyNagashi(newBoard(), [1], 'mangan', [true, false, false])
+    expect(s.points).toEqual([30000, 43000, 32000])
+    expect([s.dealer, s.honba]).toEqual([0, 1])
+  })
+
+  it('四麻の倍満と、親がノーテンなら流れる', () => {
+    const s = applyNagashi(newBoard(25000, ['', '', '', '']), [2], 'baiman', [false, false, false, false])
+    expect(s.points).toEqual([17000, 21000, 41000, 21000])
+    expect(s.dealer).toBe(1)
   })
 })
 

@@ -1,3 +1,5 @@
+import { SANMA_TABLE } from './sanma'
+
 // 麻雀点数管理（卓に置きっぱなしにする点棒の代わり）の計算。3人打ちと4人打ち。
 // 席の番号は反時計回りに打つ順。3人: 0=手前 1=右 2=左、4人: 0=手前 1=右 2=向こう 3=左。
 
@@ -345,4 +347,45 @@ export function gameOver(state: BoardState, returnPoints: number): GameOver {
     if (state.points[top] >= returnPoints) return { kind: 'reached', seat: top }
   }
   return null
+}
+
+// -------------------------------------------------- 流し満貫
+
+export type NagashiLevel = 'mangan' | 'baiman'
+
+/**
+ * 流し満貫（倍満にするルールもある）で、達成した人が受け取るツモの払い。
+ * 子なら [子1人の払い, 親の払い]、親なら [1人の払い, 同じ]。本場は付けない。
+ */
+export function nagashiPay(players: number, isDealer: boolean, level: NagashiLevel): [number, number] {
+  if (players === 3) {
+    const row = SANMA_TABLE.find(r => r.label === (level === 'mangan' ? '満貫' : '倍満'))!
+    return isDealer ? [row.dealer.tsumo, row.dealer.tsumo] : row.child.tsumo
+  }
+  const base = level === 'mangan' ? 2000 : 4000
+  return isDealer ? [base * 2, base * 2] : [base, base * 2]
+}
+
+/**
+ * 流し満貫のある流局。達成した人がツモと同じ払いを受け取り、ノーテン罰符は無し。
+ * 流局なので、親はテンパイなら続き、本場を積む。供託はそのまま残る。
+ */
+export function applyNagashi(
+  state: BoardState,
+  seats: number[],
+  level: NagashiLevel,
+  tenpai: boolean[],
+): BoardState {
+  const points = [...state.points]
+  const n = playersOf(state)
+  for (const seat of seats) {
+    const [fromChild, fromDealer] = nagashiPay(n, seat === state.dealer, level)
+    for (let i = 0; i < n; i++) {
+      if (i === seat) continue
+      const pay = seat === state.dealer || i !== state.dealer ? fromChild : fromDealer
+      points[i] -= pay
+      points[seat] += pay
+    }
+  }
+  return finishHand({ ...state, points }, tenpai[state.dealer], true)
 }
