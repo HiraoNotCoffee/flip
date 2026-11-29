@@ -35,21 +35,20 @@ const SEAT_POS = ['bottom', 'right', 'left'] as const
 const SEAT_LABELS = ['手前', '右', '左']
 const SEATS = [0, 1, 2]
 
-const RULES_KEY = 'mahjong-board-rules'
-const UMA_PRESETS = [
-  [0, 0, 0],
-  [10, 0, -10],
-  [20, 0, -20],
-]
+// いつものルール: 40000返し、ウマ 10-20（3位が1位に20・2位に10払う）
+const RULES_KEY = 'mahjong-board-rules-v2'
+const DEFAULT_RETURN = 40000
+const DEFAULT_UMA = [20, 10, -30]
+const UMA_PRESETS = [DEFAULT_UMA, [0, 0, 0], [10, 0, -10]]
 
-function loadRules(startPoints: number): ScoreRules {
+function loadRules(): ScoreRules {
   try {
     const r = JSON.parse(localStorage.getItem(RULES_KEY) ?? 'null') as ScoreRules | null
     if (r && typeof r.returnPoints === 'number' && Array.isArray(r.uma) && r.uma.length === PLAYERS) return r
   } catch {
     // ignore
   }
-  return { returnPoints: startPoints, uma: [0, 0, 0] }
+  return { returnPoints: DEFAULT_RETURN, uma: DEFAULT_UMA }
 }
 
 interface Saved {
@@ -519,7 +518,7 @@ function RecordDialog({
   onChange: (next: BoardState) => void
   onOpenLedger?: () => void
 }) {
-  const [rules, setRules] = useState<ScoreRules>(() => loadRules(board.startPoints))
+  const [rules, setRules] = useState<ScoreRules>(loadRules)
   const [done, setDone] = useState(false)
   const result = finalResult(board, rules)
   const order = SEATS.slice().sort((a, b) => result.ranks[a] - result.ranks[b])
@@ -625,7 +624,9 @@ function RecordDialog({
               className={`mjb-pill ${rules.uma.join() === u.join() ? 'on' : ''}`}
               onClick={() => updateRules({ ...rules, uma: u })}
             >
-              {u.every(v => v === 0) ? 'なし' : u.map(v => (v > 0 ? `+${v}` : String(v))).join(' / ')}
+              {u.every(v => v === 0)
+                ? 'なし'
+                : `${u === DEFAULT_UMA ? '10-20 ' : ''}${u.map(v => (v > 0 ? `+${v}` : String(v))).join(' / ')}`}
             </button>
           ))}
         </div>
