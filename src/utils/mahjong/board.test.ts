@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseFirstDealer, isFreshStart, finalResult, applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
+import { applyDoubleRon, applyRonPao, applyTsumoPao, gameOver, chooseFirstDealer, isFreshStart, finalResult, applyAbortiveDraw, applyChombo, formatPoints, applyDraw, applyRon, applyTsumo, newBoard, roundLabel, seatWind, toggleRiichi } from './board'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -149,5 +149,35 @@ describe('麻雀点数管理（3人打ち）', () => {
     // 起家は 2 なので、2 と 0 の同点は 2 が上
     expect(finalResult(tie, { returnPoints: 35000, uma: [0, 0, 0] }).ranks).toEqual([2, 0, 1])
     expect(isFreshStart(applyRon(s, 0, 1, 1000))).toBe(false)
+  })
+
+  it('ダブロン: 本場と供託は放銃者から近い人', () => {
+    // 親は 0。放銃は 0、和了は 1 と 2。0 から見て近いのは 1
+    let s = { ...toggleRiichi(newBoard(), 2), honba: 1 }
+    s = applyDoubleRon(s, 0, [
+      { winner: 1, amount: 8000 },
+      { winner: 2, amount: 4000 },
+    ])
+    expect(s.points).toEqual([35000 - 8000 - 1000 - 4000, 35000 + 9000 + 1000, 34000 + 4000])
+    expect(s.dealer).toBe(1)
+    expect(sum(s.points)).toBe(105000)
+  })
+
+  it('パオ: ロンは半分ずつ、ツモは責任者が全部', () => {
+    const base = { ...newBoard(), honba: 1 }
+    const ron = applyRonPao(base, 1, 2, 32000, 0)
+    expect(ron.points).toEqual([35000 - 16000, 35000 + 33000, 35000 - 17000])
+    const tsumo = applyTsumoPao(base, 1, 32000, 2)
+    expect(tsumo.points).toEqual([35000, 35000 + 34000, 35000 - 34000])
+  })
+
+  it('終局: 飛び、西入、返し点到達', () => {
+    expect(gameOver({ ...newBoard(), points: [-1000, 60000, 46000] }, 40000)).toEqual({ kind: 'bust', seats: [0] })
+    // 南3局のあと誰も 40000 に届いていなければ西入（続ける）
+    const west = { ...newBoard(), roundWind: 2, kyoku: 1, points: [36000, 35000, 34000] }
+    expect(gameOver(west, 40000)).toBeNull()
+    expect(gameOver({ ...west, points: [41000, 30000, 34000] }, 40000)).toEqual({ kind: 'reached', seat: 0 })
+    // 南場の途中は届いていても続ける
+    expect(gameOver({ ...newBoard(), roundWind: 1, points: [50000, 30000, 25000] }, 40000)).toBeNull()
   })
 })

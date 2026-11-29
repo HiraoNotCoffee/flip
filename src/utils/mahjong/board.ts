@@ -231,3 +231,76 @@ export function finalResult(state: BoardState, rules: ScoreRules): FinalResult {
   )
   return { ranks, scores: tenths.map(t => t / 10), points }
 }
+
+// -------------------------------------------------- ダブロン・責任払い・終局
+
+/**
+ * ダブロン（1人の放銃で2人がロン）。点数はそれぞれ払う。
+ * 本場と供託は、放銃者から見て下家側の近い人（上家取り）が受け取る。親が和了っていれば連荘。
+ */
+export function applyDoubleRon(
+  state: BoardState,
+  loser: number,
+  wins: { winner: number; amount: number }[],
+): BoardState {
+  const near = wins
+    .map(w => w.winner)
+    .sort((a, b) => ((a - loser + PLAYERS) % PLAYERS) - ((b - loser + PLAYERS) % PLAYERS))[0]
+  const points = [...state.points]
+  for (const { winner, amount } of wins) {
+    const pay = amount + (winner === near ? state.honba * HONBA_POINTS : 0)
+    points[winner] += pay + (winner === near ? state.kyotaku * 1000 : 0)
+    points[loser] -= pay
+  }
+  const dealerWon = wins.some(w => w.winner === state.dealer)
+  return finishHand({ ...state, points, kyotaku: 0 }, dealerWon, false)
+}
+
+/**
+ * 責任払い（パオ）のロン。点数は放銃者と責任者で半分ずつ（100点単位で切り上げは放銃者）、本場は放銃者。
+ * 責任者が放銃者なら普通のロンと同じ。
+ */
+export function applyRonPao(
+  state: BoardState,
+  winner: number,
+  loser: number,
+  amount: number,
+  pao: number,
+): BoardState {
+  if (pao === loser) return applyRon(state, winner, loser, amount)
+  const paoPart = Math.floor(amount / 2 / 100) * 100
+  const loserPart = amount - paoPart + state.honba * HONBA_POINTS
+  const points = state.points.map((p, i) => {
+    if (i === winner) return p + paoPart + loserPart + state.kyotaku * 1000
+    if (i === loser) return p - loserPart
+    if (i === pao) return p - paoPart
+    return p
+  })
+  return finishHand({ ...state, points, kyotaku: 0 }, winner === state.dealer, false)
+}
+
+/** 責任払い（パオ）のツモ。ツモの合計と本場を全部、責任者が1人で払う */
+export function applyTsumoPao(state: BoardState, winner: number, total: number, pao: number): BoardState {
+  const pay = total + state.honba * HONBA_POINTS * (PLAYERS - 1)
+  const points = state.points.map((p, i) =>
+    i === winner ? p + pay + state.kyotaku * 1000 : i === pao ? p - pay : p,
+  )
+  return finishHand({ ...state, points, kyotaku: 0 }, winner === state.dealer, false)
+}
+
+export type GameOver = { kind: 'bust'; seats: number[] } | { kind: 'reached'; seat: number } | null
+
+/**
+ * 終局か（西入あり）。
+ * 誰かが飛んだ（0点未満）ら終局。南3局が終わって西場に入った時点、または西場以降の局が終わったときに、
+ * 誰かが返し点以上なら終局（誰も届いていなければ続ける）。
+ */
+export function gameOver(state: BoardState, returnPoints: number): GameOver {
+  const bust = state.points.flatMap((p, i) => (p < 0 ? [i] : []))
+  if (bust.length > 0) return { kind: 'bust', seats: bust }
+  if (state.roundWind >= 2) {
+    const top = state.points.indexOf(Math.max(...state.points))
+    if (state.points[top] >= returnPoints) return { kind: 'reached', seat: top }
+  }
+  return null
+}

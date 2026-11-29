@@ -7,6 +7,10 @@ import {
   adjustPoints,
   applyAbortiveDraw,
   applyChombo,
+  applyDoubleRon,
+  applyRonPao,
+  applyTsumoPao,
+  gameOver,
   chooseFirstDealer,
   isFreshStart,
   CHOMBO_EACH,
@@ -163,6 +167,10 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
       setMode({ kind: 'score', winner: mode.winner, loser: seat })
   }
 
+  // 終局の判定には返し点が要る（記録画面で変えた値をそのまま使うよう毎回読む）
+  const rules = loadRules()
+  const over = gameOver(board, rules.returnPoints)
+
   const picking = mode.kind === 'pickWinner' || mode.kind === 'pickLoser' || mode.kind === 'pickDealer'
 
   return (
@@ -249,6 +257,19 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
             </button>
             <button className="mjb-btn primary" onClick={() => setMode({ kind: 'score', winner: mode.winner, loser: null })}>
               ツモ
+            </button>
+          </div>
+        )}
+        {mode.kind === 'idle' && over && !board.recorded && (
+          <div className="mjb-over">
+            <div className="mjb-over-title">終局</div>
+            <div className="mjb-over-why">
+              {over.kind === 'bust'
+                ? `${over.seats.map(nameOf).join('・')} が飛びました`
+                : `${nameOf(over.seat)} が ${formatPoints(rules.returnPoints)} 以上になりました`}
+            </div>
+            <button className="mjb-btn record" onClick={() => setMode({ kind: 'record' })}>
+              記録する
             </button>
           </div>
         )}
@@ -365,55 +386,140 @@ function ScoreDialog({
   onApply: (next: BoardState) => void
 }) {
   const ron = loser !== null
-  const isDealer = winner === board.dealer
+  // 3人打ちなので、和了者と放銃者以外はもう1人だけ
+  const third = SEATS.find(s => s !== winner && s !== loser)!
   const [choice, setChoice] = useState<number | null>(null)
-  const row = choice === null ? null : SANMA_TABLE[choice]
+  const [double, setDouble] = useState(false)
+  const [choice2, setChoice2] = useState<number | null>(null)
+  const [pao, setPao] = useState<number | null>(null)
+
+  const ronAmount = (seat: number, i: number) =>
+    seat === board.dealer ? SANMA_TABLE[i].dealer.ron : SANMA_TABLE[i].child.ron
+  const honbaText = (each: boolean) =>
+    board.honba > 0 ? `（${board.honba}本場 ${each ? '各' : ''}+${formatPoints(board.honba * HONBA_POINTS)}）` : ''
+  const kyotakuText = board.kyotaku > 0 ? `  供託 +${formatPoints(board.kyotaku * 1000)}` : ''
 
   let result: { next: BoardState; text: string } | null = null
-  if (row) {
-    const extra = board.kyotaku > 0 ? `  供託 +${formatPoints(board.kyotaku * 1000)}` : ''
-    if (ron) {
-      const amount = isDealer ? row.dealer.ron : row.child.ron
-      const honba = board.honba > 0 ? `（${board.honba}本場 +${formatPoints(board.honba * HONBA_POINTS)}）` : ''
-      result = {
-        next: applyRon(board, winner, loser, amount),
-        text: `${formatPoints(amount)}${honba}${extra}`,
+  if (choice !== null) {
+    const row = SANMA_TABLE[choice]
+    const isDealer = winner === board.dealer
+    if (ron && double) {
+      if (choice2 !== null) {
+        const a1 = ronAmount(winner, choice)
+        const a2 = ronAmount(third, choice2)
+        result = {
+          next: applyDoubleRon(board, loser, [
+            { winner, amount: a1 },
+            { winner: third, amount: a2 },
+          ]),
+          text: `${nameOf(winner)} ${formatPoints(a1)} ／ ${nameOf(third)} ${formatPoints(a2)}`,
+        }
       }
-    } else if (isDealer) {
-      const each = row.dealer.tsumo
-      const honba = board.honba > 0 ? `（${board.honba}本場 各+${formatPoints(board.honba * HONBA_POINTS)}）` : ''
-      result = { next: applyTsumo(board, winner, each, 0), text: `${formatPoints(each)}オール${honba}${extra}` }
+    } else if (ron) {
+      const amount = ronAmount(winner, choice)
+      result =
+        pao !== null && pao !== loser
+          ? {
+              next: applyRonPao(board, winner, loser, amount, pao),
+              text: `${formatPoints(amount)} を ${nameOf(loser)} と ${nameOf(pao)} で半分ずつ${honbaText(false)}${kyotakuText}`,
+            }
+          : {
+              next: applyRon(board, winner, loser, amount),
+              text: `${formatPoints(amount)}${honbaText(false)}${kyotakuText}`,
+            }
     } else {
       const [c, d] = row.child.tsumo
-      const honba = board.honba > 0 ? `（${board.honba}本場 各+${formatPoints(board.honba * HONBA_POINTS)}）` : ''
-      result = {
-        next: applyTsumo(board, winner, c, d),
-        text: `子 ${formatPoints(c)} / 親 ${formatPoints(d)}${honba}${extra}`,
+      const total = isDealer ? row.dealer.tsumo * (PLAYERS - 1) : c + d
+      if (pao !== null) {
+        result = {
+          next: applyTsumoPao(board, winner, total, pao),
+          text: `${nameOf(pao)} が ${formatPoints(total)} を全部${honbaText(false)}${kyotakuText}`,
+        }
+      } else if (isDealer) {
+        result = {
+          next: applyTsumo(board, winner, row.dealer.tsumo, 0),
+          text: `${formatPoints(row.dealer.tsumo)}オール${honbaText(true)}${kyotakuText}`,
+        }
+      } else {
+        result = {
+          next: applyTsumo(board, winner, c, d),
+          text: `子 ${formatPoints(c)} / 親 ${formatPoints(d)}${honbaText(true)}${kyotakuText}`,
+        }
       }
     }
   }
+
+  const reminder = (seat: number) =>
+    board.riichi[seat] > 0 && (
+      <div className="mjb-reminder">
+        {board.riichi[seat] === 2 ? 'オープンリーチ（2翻）' : 'リーチ（1翻）'}も翻に入れてください
+      </div>
+    )
+  const hanGrid = (value: number | null, set: (i: number) => void) => (
+    <div className="mjb-grid">
+      {SANMA_TABLE.map((h, i) => (
+        <button key={h.label} className={`mjb-pill ${value === i ? 'on' : ''}`} onClick={() => set(i)}>
+          {h.label}
+        </button>
+      ))}
+    </div>
+  )
+  // 責任払いの候補（和了者以外。ロンなら放銃者でない人）
+  const paoCandidates = SEATS.filter(s => s !== winner && (!ron || s !== loser))
 
   return (
     <div className="mjb-overlay" onClick={onCancel}>
       <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
         <div className="mjb-dialog-title">
           {nameOf(winner)}
-          {isDealer && <span className="mjb-oya small">親</span>}
+          {winner === board.dealer && <span className="mjb-oya small">親</span>}
           {ron ? ` ← ${nameOf(loser)} からロン` : ' のツモ'}
         </div>
-        {board.riichi[winner] > 0 && (
-          <div className="mjb-reminder">
-            {board.riichi[winner] === 2 ? 'オープンリーチ（2翻）' : 'リーチ（1翻）'}も翻に入れてください
-          </div>
+        {reminder(winner)}
+        {hanGrid(choice, setChoice)}
+
+        {ron && (
+          <button
+            className={`mjb-pill wide ${double ? 'on' : ''}`}
+            onClick={() => {
+              setDouble(v => !v)
+              setPao(null)
+            }}
+          >
+            ダブロン（{nameOf(third)} もロン）
+          </button>
         )}
-        <div className="mjb-grid">
-          {SANMA_TABLE.map((h, i) => (
-            <button key={h.label} className={`mjb-pill ${choice === i ? 'on' : ''}`} onClick={() => setChoice(i)}>
-              {h.label}
-            </button>
-          ))}
+        {ron && double && (
+          <>
+            <div className="mjb-dialog-sub">
+              {nameOf(third)}
+              {third === board.dealer && <span className="mjb-oya small">親</span>} の翻
+            </div>
+            {reminder(third)}
+            {hanGrid(choice2, setChoice2)}
+            <p className="mjb-note">本場と供託は {nameOf(loser)} から近い人（上家取り）が受け取ります。</p>
+          </>
+        )}
+
+        {!double && (
+          <>
+            <div className="mjb-dialog-sub">責任払い（パオ）</div>
+            <div className="mjb-row">
+              <button className={`mjb-pill ${pao === null ? 'on' : ''}`} onClick={() => setPao(null)}>
+                なし
+              </button>
+              {paoCandidates.map(s => (
+                <button key={s} className={`mjb-pill ${pao === s ? 'on' : ''}`} onClick={() => setPao(s)}>
+                  {nameOf(s)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="mjb-result">
+          {result ? result.text : double && choice !== null ? `${nameOf(third)} の翻を選んでください` : '翻を選んでください'}
         </div>
-        <div className="mjb-result">{result ? result.text : '翻を選んでください'}</div>
         <div className="mjb-dialog-actions">
           <button className="mjb-btn ghost" onClick={onCancel}>
             やめる
