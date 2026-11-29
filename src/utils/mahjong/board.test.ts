@@ -181,3 +181,53 @@ describe('麻雀点数管理（3人打ち）', () => {
     expect(gameOver({ ...newBoard(), roundWind: 1, points: [50000, 30000, 25000] }, 40000)).toBeNull()
   })
 })
+
+describe('麻雀点数管理（4人打ち）', () => {
+  const four = () => newBoard(25000, ['', '', '', ''])
+
+  it('ロンの本場は300、ツモは1人100', () => {
+    let s = { ...four(), honba: 2 }
+    s = applyRon(s, 1, 2, 3900)
+    expect(s.points).toEqual([25000, 25000 + 4500, 25000 - 4500, 25000])
+    expect(s.dealer).toBe(1)
+    s = { ...four(), honba: 1 }
+    s = applyTsumo(s, 2, 1000, 2000)
+    // 子 1000+100、親(0) 2000+100
+    expect(s.points).toEqual([22900, 23900, 25000 + 4300, 23900])
+  })
+
+  it('流局は合計3000を分ける', () => {
+    const s = applyDraw(four(), [false, true, true, false])
+    expect(s.points).toEqual([23500, 26500, 26500, 23500])
+    expect(s.dealer).toBe(1)
+  })
+
+  it('チョンボは満貫払い', () => {
+    expect(applyChombo(four(), 2).points).toEqual([29000, 27000, 17000, 27000])
+    expect(applyChombo(four(), 0).points).toEqual([13000, 29000, 29000, 29000])
+  })
+
+  it('東4局のあとは南1局、自風は4つ', () => {
+    let s = four()
+    expect([0, 1, 2, 3].map(i => seatWind(s, i))).toEqual([0, 1, 2, 3])
+    for (let i = 0; i < 4; i++) s = applyRon(s, (s.dealer + 1) % 4, s.dealer, 1000)
+    expect(roundLabel(s)).toBe('南1局')
+  })
+
+  it('半荘の結果: 30000返し・ウマ10-30・オカ20', () => {
+    const s = { ...four(), points: [42000, 31000, 18000, 9000] }
+    const r = finalResult(s, { returnPoints: 30000, uma: [30, 10, -10, -30] })
+    expect(r.scores).toEqual([12 + 30 + 20, 1 + 10, -12 - 10, -21 - 30])
+    expect(r.scores.reduce((a, b) => a + b, 0)).toBe(0)
+  })
+
+  it('ダブロンの上家取り（4人）', () => {
+    // 放銃 3、和了 1 と 2。3 から見て近いのは 0→1→2 の順なので 1
+    const s = applyDoubleRon({ ...four(), honba: 1 }, 3, [
+      { winner: 2, amount: 2000 },
+      { winner: 1, amount: 8000 },
+    ])
+    expect(s.points).toEqual([25000, 25000 + 8300, 25000 + 2000, 25000 - 10300])
+  })
+})
+

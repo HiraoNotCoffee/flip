@@ -578,3 +578,24 @@
 .mjb-over .mjb-btn {
   width: 100%;
 }
+
+/* 4人打ち: 手前・右・向こう・左 */
+.mjb.four {
+  grid-template-columns: 24% 1fr 24%;
+  grid-template-rows: 21% 1fr 21%;
+  grid-template-areas:
+    'top top top'
+    'left center right'
+    'bottom bottom bottom';
+}
+
+.mjb-top { grid-area: top; }
+
+/* 向こうの人は上下逆さに */
+.mjb-top .mjb-seat-inner {
+  transform: translate(-50%, -50%) rotate(180deg);
+}
+
+.mjb.four .mjb-points {
+  font-size: clamp(1.4rem, 13cqmin, 2.8rem);
+}

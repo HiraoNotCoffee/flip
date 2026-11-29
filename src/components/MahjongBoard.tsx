@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { SANMA_TABLE } from '../utils/mahjong/sanma'
+import { calcBasePoints, calcPayments } from '../utils/mahjong/score'
 import {
-  PLAYERS,
   WINDS,
-  HONBA_POINTS,
+  modeRules,
+  playersOf,
+  notenDeltas,
+  chomboGains,
   adjustPoints,
   applyAbortiveDraw,
   applyChombo,
@@ -13,8 +16,6 @@ import {
   gameOver,
   chooseFirstDealer,
   isFreshStart,
-  CHOMBO_EACH,
-  NOTEN_EACH,
   finalResult,
   secondFloats,
   formatPoints,
@@ -33,42 +34,60 @@ import { PastPlayersBar } from './PastPlayers'
 import { pushLedgerEntry } from '../utils/ledgerInbox'
 import './MahjongBoard.css'
 
-// 麻雀点数管理（3人打ち）: 卓の真ん中に置きっぱなしにして、点数・親・風を見る。
-// 席は 0=手前 1=右 2=左。それぞれの人の向きに表示を回す。点数は点数表と同じ翻だけの表。
+// 麻雀点数管理（3人打ち・4人打ち）: 卓の真ん中に置きっぱなしにして、点数・親・風を見る。
+// 席は反時計回り。3人: 手前・右・左、4人: 手前・右・向こう・左。それぞれの人の向きに表示を回す。
+// 点数は、三麻は翻だけの表、四麻は符と翻で計算する。
 
 const STORAGE_KEY = 'mahjong-board-sanma'
 const HISTORY_MAX = 100
-const SEAT_POS = ['bottom', 'right', 'left'] as const
-const SEAT_LABELS = ['手前', '右', '左']
-const SEATS = [0, 1, 2]
 
-// いつものルール: 40000返し、ウマ 10-20。
-// 2着が返し点以上なら +20/+10/-30（3着が払う）、届かなければ 2着も 10 払って +30/-10/-20
-const RULES_KEY = 'mahjong-board-rules-v3'
-const DEFAULT_RETURN = 40000
-const DEFAULT_UMA = [20, 10, -30]
-const DEFAULT_UMA_SUNK = [30, -10, -20]
-const UMA_PRESETS: { label: string; uma: number[]; umaSunk: number[] }[] = [
-  { label: '10-20', uma: DEFAULT_UMA, umaSunk: DEFAULT_UMA_SUNK },
-  { label: 'なし', uma: [0, 0, 0], umaSunk: [0, 0, 0] },
-]
+const seatPositions = (n: number) =>
+  n === 3 ? (['bottom', 'right', 'left'] as const) : (['bottom', 'right', 'top', 'left'] as const)
+const seatLabels = (n: number) => (n === 3 ? ['手前', '右', '左'] : ['手前', '右', '向こう', '左'])
+const seatsOf = (n: number) => Array.from({ length: n }, (_, i) => i)
 
-function loadRules(): ScoreRules {
+// いつものルール
+// 三麻: 40000返し、ウマ 10-20。2着が返し点以上なら +20/+10/-30（3着が払う）、届かなければ 2着も 10 払って +30/-10/-20
+// 四麻: 30000返し、ウマ 10-30（+30/+10/-10/-30）
+type UmaPreset = { label: string; uma: number[]; umaSunk?: number[] }
+const MODE_RULES: Record<3 | 4, { key: string; defaults: ScoreRules; presets: UmaPreset[] }> = {
+  3: {
+    key: 'mahjong-board-rules-v3',
+    defaults: { returnPoints: 40000, uma: [20, 10, -30], umaSunk: [30, -10, -20] },
+    presets: [
+      { label: '10-20', uma: [20, 10, -30], umaSunk: [30, -10, -20] },
+      { label: 'なし', uma: [0, 0, 0], umaSunk: [0, 0, 0] },
+    ],
+  },
+  4: {
+    key: 'mahjong-board-rules-4p',
+    defaults: { returnPoints: 30000, uma: [30, 10, -10, -30] },
+    presets: [
+      { label: '10-30', uma: [30, 10, -10, -30] },
+      { label: '10-20', uma: [20, 10, -10, -20] },
+      { label: '5-10', uma: [10, 5, -5, -10] },
+      { label: 'なし', uma: [0, 0, 0, 0] },
+    ],
+  },
+}
+const modeOf = (n: number) => MODE_RULES[n === 4 ? 4 : 3]
+
+function loadRules(players: number): ScoreRules {
+  const { key, defaults } = modeOf(players)
   try {
-    const r = JSON.parse(localStorage.getItem(RULES_KEY) ?? 'null') as ScoreRules | null
+    const r = JSON.parse(localStorage.getItem(key) ?? 'null') as ScoreRules | null
     if (
       r &&
       typeof r.returnPoints === 'number' &&
       Array.isArray(r.uma) &&
-      r.uma.length === PLAYERS &&
-      Array.isArray(r.umaSunk) &&
-      r.umaSunk.length === PLAYERS
+      r.uma.length === players &&
+      (players === 4 || (Array.isArray(r.umaSunk) && r.umaSunk.length === players))
     )
       return r
   } catch {
     // ignore
   }
-  return { returnPoints: DEFAULT_RETURN, uma: DEFAULT_UMA, umaSunk: DEFAULT_UMA_SUNK }
+  return defaults
 }
 
 interface Saved {
@@ -81,7 +100,8 @@ function load(): Saved {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Saved
-      if (parsed.board?.points?.length === PLAYERS) {
+      const n = parsed.board?.points?.length
+      if (n === 3 || n === 4) {
         // 前の版はリーチを true/false で持っていた
         const fix = (b: BoardState): BoardState => ({ ...b, riichi: b.riichi.map(r => Number(r)) })
         return { board: fix(parsed.board), history: (parsed.history ?? []).map(fix) }
@@ -168,14 +188,15 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
   }
 
   // 終局の判定には返し点が要る（記録画面で変えた値をそのまま使うよう毎回読む）
-  const rules = loadRules()
+  const players = playersOf(board)
+  const rules = loadRules(players)
   const over = gameOver(board, rules.returnPoints)
 
   const picking = mode.kind === 'pickWinner' || mode.kind === 'pickLoser' || mode.kind === 'pickDealer'
 
   return (
-    <div className="mjb">
-      {SEAT_POS.map((pos, seat) => {
+    <div className={`mjb ${players === 4 ? 'four' : ''}`}>
+      {seatPositions(players).map((pos, seat) => {
         const wind = seatWind(board, seat)
         const isDealer = seat === board.dealer
         const selectable =
@@ -199,7 +220,7 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
               <div className="mjb-points">{formatPoints(board.points[seat])}</div>
               {showGap ? (
                 <div className="mjb-gaps">
-                  {SEATS.filter(o => o !== seat).map(o => {
+                  {seatsOf(players).filter(o => o !== seat).map(o => {
                     const gap = board.points[seat] - board.points[o]
                     return (
                       <span key={o} className="mjb-gap">
@@ -275,7 +296,7 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
         )}
         {mode.kind === 'idle' && isFreshStart(board) && (
           <button className="mjb-btn dealer-pick" onClick={() => setMode({ kind: 'pickDealer' })}>
-            親を選ぶ（今は {board.names[board.dealer].trim() || SEAT_LABELS[board.dealer]}）
+            親を選ぶ（今は {board.names[board.dealer].trim() || seatLabels(players)[board.dealer]}）
           </button>
         )}
         {mode.kind === 'idle' ? (
@@ -370,6 +391,110 @@ function signed(n: number) {
 }
 
 // -------------------------------------------------- 和了の点数
+
+/** 翻の選び方。三麻は点数表の行、四麻は翻（と符） */
+interface Hand {
+  choice: number | null
+  fu: number
+}
+
+const FU_LIST = [20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110]
+const YONMA_HAN: { label: string; han: number; yakuman?: number }[] = [
+  { label: '1翻', han: 1 },
+  { label: '2翻', han: 2 },
+  { label: '3翻', han: 3 },
+  { label: '4翻', han: 4 },
+  { label: '満貫', han: 5 },
+  { label: '跳満', han: 6 },
+  { label: '倍満', han: 8 },
+  { label: '三倍満', han: 11 },
+  { label: '役満', han: 13, yakuman: 1 },
+  { label: 'ダブル役満', han: 26, yakuman: 2 },
+]
+
+const hanLabels = (players: number) => (players === 3 ? SANMA_TABLE : YONMA_HAN).map(h => h.label)
+
+/** 四麻で、この翻にこの符はあり得るか（20符ロン・1翻の20符/25符は無い） */
+function fuAllowed(hand: Hand, f: number, ron: boolean) {
+  if (hand.choice === null) return true
+  const h = YONMA_HAN[hand.choice]
+  if (h.han > 4) return true
+  if (ron && f === 20) return false
+  if (h.han === 1 && (f === 20 || f === 25)) return false
+  return true
+}
+
+/** 本場を含まない点数。選び終わっていなければ null */
+function handPoints(
+  players: number,
+  isDealer: boolean,
+  hand: Hand,
+  ron: boolean,
+): { ron: number; each: number; child: number; dealer: number } | null {
+  if (hand.choice === null) return null
+  if (players === 3) {
+    const row = SANMA_TABLE[hand.choice]
+    const [child, dealer] = row.child.tsumo
+    return isDealer
+      ? { ron: row.dealer.ron, each: row.dealer.tsumo, child: 0, dealer: 0 }
+      : { ron: row.child.ron, each: 0, child, dealer }
+  }
+  const h = YONMA_HAN[hand.choice]
+  if (h.han <= 4 && !fuAllowed(hand, hand.fu, ron)) return null
+  const { base } = calcBasePoints(h.han, h.han <= 4 ? hand.fu : 30, h.yakuman ?? 0)
+  const r = calcPayments(base, isDealer, 'ron', 0, 0)
+  const t = calcPayments(base, isDealer, 'tsumo', 0, 0)
+  return isDealer
+    ? { ron: r.ronFrom!, each: t.tsumoFromEach!, child: 0, dealer: 0 }
+    : { ron: r.ronFrom!, each: 0, child: t.tsumoFromNonDealer!, dealer: t.tsumoFromDealer! }
+}
+
+function HandPicker({
+  players,
+  hand,
+  ron,
+  onChange,
+}: {
+  players: number
+  hand: Hand
+  ron: boolean
+  onChange: (h: Hand) => void
+}) {
+  const needsFu = players === 4 && hand.choice !== null && YONMA_HAN[hand.choice].han <= 4
+  return (
+    <>
+      <div className="mjb-grid">
+        {hanLabels(players).map((label, i) => (
+          <button
+            key={label}
+            className={`mjb-pill ${hand.choice === i ? 'on' : ''}`}
+            onClick={() => onChange({ ...hand, choice: i })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {needsFu && (
+        <>
+          <div className="mjb-dialog-sub">符</div>
+          <div className="mjb-grid">
+            {FU_LIST.map(f => (
+              <button
+                key={f}
+                className={`mjb-pill ${hand.fu === f ? 'on' : ''}`}
+                disabled={!fuAllowed(hand, f, ron)}
+                onClick={() => onChange({ ...hand, fu: f })}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
 function ScoreDialog({
   board,
   winner,
@@ -385,51 +510,51 @@ function ScoreDialog({
   onCancel: () => void
   onApply: (next: BoardState) => void
 }) {
+  const players = playersOf(board)
+  const rules = modeRules(players)
   const ron = loser !== null
-  // 3人打ちなので、和了者と放銃者以外はもう1人だけ
-  const third = SEATS.find(s => s !== winner && s !== loser)!
-  const [choice, setChoice] = useState<number | null>(null)
+  const others = seatsOf(players).filter(s => s !== winner && s !== loser)
+  const [hand, setHand] = useState<Hand>({ choice: null, fu: 30 })
   const [double, setDouble] = useState(false)
-  const [choice2, setChoice2] = useState<number | null>(null)
+  // ダブロンのもう1人（三麻なら1人しかいない）
+  const [second, setSecond] = useState<number>(others[0])
+  const [hand2, setHand2] = useState<Hand>({ choice: null, fu: 30 })
   const [pao, setPao] = useState<number | null>(null)
 
-  const ronAmount = (seat: number, i: number) =>
-    seat === board.dealer ? SANMA_TABLE[i].dealer.ron : SANMA_TABLE[i].child.ron
   const honbaText = (each: boolean) =>
-    board.honba > 0 ? `（${board.honba}本場 ${each ? '各' : ''}+${formatPoints(board.honba * HONBA_POINTS)}）` : ''
+    board.honba > 0
+      ? `（${board.honba}本場 ${each ? '各' : ''}+${formatPoints(board.honba * (each ? rules.honbaTsumo : rules.honbaRon))}）`
+      : ''
   const kyotakuText = board.kyotaku > 0 ? `  供託 +${formatPoints(board.kyotaku * 1000)}` : ''
 
+  const isDealer = winner === board.dealer
+  const p1 = handPoints(players, isDealer, hand, ron)
   let result: { next: BoardState; text: string } | null = null
-  if (choice !== null) {
-    const row = SANMA_TABLE[choice]
-    const isDealer = winner === board.dealer
+  if (p1) {
     if (ron && double) {
-      if (choice2 !== null) {
-        const a1 = ronAmount(winner, choice)
-        const a2 = ronAmount(third, choice2)
+      const p2 = handPoints(players, second === board.dealer, hand2, true)
+      if (p2) {
         result = {
           next: applyDoubleRon(board, loser, [
-            { winner, amount: a1 },
-            { winner: third, amount: a2 },
+            { winner, amount: p1.ron },
+            { winner: second, amount: p2.ron },
           ]),
-          text: `${nameOf(winner)} ${formatPoints(a1)} ／ ${nameOf(third)} ${formatPoints(a2)}`,
+          text: `${nameOf(winner)} ${formatPoints(p1.ron)} ／ ${nameOf(second)} ${formatPoints(p2.ron)}`,
         }
       }
     } else if (ron) {
-      const amount = ronAmount(winner, choice)
       result =
         pao !== null && pao !== loser
           ? {
-              next: applyRonPao(board, winner, loser, amount, pao),
-              text: `${formatPoints(amount)} を ${nameOf(loser)} と ${nameOf(pao)} で半分ずつ${honbaText(false)}${kyotakuText}`,
+              next: applyRonPao(board, winner, loser, p1.ron, pao),
+              text: `${formatPoints(p1.ron)} を ${nameOf(loser)} と ${nameOf(pao)} で半分ずつ${honbaText(false)}${kyotakuText}`,
             }
           : {
-              next: applyRon(board, winner, loser, amount),
-              text: `${formatPoints(amount)}${honbaText(false)}${kyotakuText}`,
+              next: applyRon(board, winner, loser, p1.ron),
+              text: `${formatPoints(p1.ron)}${honbaText(false)}${kyotakuText}`,
             }
     } else {
-      const [c, d] = row.child.tsumo
-      const total = isDealer ? row.dealer.tsumo * (PLAYERS - 1) : c + d
+      const total = isDealer ? p1.each * (players - 1) : p1.child * (players - 2) + p1.dealer
       if (pao !== null) {
         result = {
           next: applyTsumoPao(board, winner, total, pao),
@@ -437,13 +562,13 @@ function ScoreDialog({
         }
       } else if (isDealer) {
         result = {
-          next: applyTsumo(board, winner, row.dealer.tsumo, 0),
-          text: `${formatPoints(row.dealer.tsumo)}オール${honbaText(true)}${kyotakuText}`,
+          next: applyTsumo(board, winner, p1.each, 0),
+          text: `${formatPoints(p1.each)}オール${honbaText(true)}${kyotakuText}`,
         }
       } else {
         result = {
-          next: applyTsumo(board, winner, c, d),
-          text: `子 ${formatPoints(c)} / 親 ${formatPoints(d)}${honbaText(true)}${kyotakuText}`,
+          next: applyTsumo(board, winner, p1.child, p1.dealer),
+          text: `子 ${formatPoints(p1.child)} / 親 ${formatPoints(p1.dealer)}${honbaText(true)}${kyotakuText}`,
         }
       }
     }
@@ -455,28 +580,19 @@ function ScoreDialog({
         {board.riichi[seat] === 2 ? 'オープンリーチ（2翻）' : 'リーチ（1翻）'}も翻に入れてください
       </div>
     )
-  const hanGrid = (value: number | null, set: (i: number) => void) => (
-    <div className="mjb-grid">
-      {SANMA_TABLE.map((h, i) => (
-        <button key={h.label} className={`mjb-pill ${value === i ? 'on' : ''}`} onClick={() => set(i)}>
-          {h.label}
-        </button>
-      ))}
-    </div>
-  )
   // 責任払いの候補（和了者以外。ロンなら放銃者でない人）
-  const paoCandidates = SEATS.filter(s => s !== winner && (!ron || s !== loser))
+  const paoCandidates = others
 
   return (
     <div className="mjb-overlay" onClick={onCancel}>
       <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
         <div className="mjb-dialog-title">
           {nameOf(winner)}
-          {winner === board.dealer && <span className="mjb-oya small">親</span>}
+          {isDealer && <span className="mjb-oya small">親</span>}
           {ron ? ` ← ${nameOf(loser)} からロン` : ' のツモ'}
         </div>
         {reminder(winner)}
-        {hanGrid(choice, setChoice)}
+        <HandPicker players={players} hand={hand} ron={ron} onChange={setHand} />
 
         {ron && (
           <button
@@ -486,17 +602,29 @@ function ScoreDialog({
               setPao(null)
             }}
           >
-            ダブロン（{nameOf(third)} もロン）
+            ダブロン{players === 3 ? `（${nameOf(others[0])} もロン）` : ''}
           </button>
         )}
         {ron && double && (
           <>
+            {players === 4 && (
+              <>
+                <div className="mjb-dialog-sub">もう1人ロンした人</div>
+                <div className="mjb-row">
+                  {others.map(s => (
+                    <button key={s} className={`mjb-pill ${second === s ? 'on' : ''}`} onClick={() => setSecond(s)}>
+                      {nameOf(s)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="mjb-dialog-sub">
-              {nameOf(third)}
-              {third === board.dealer && <span className="mjb-oya small">親</span>} の翻
+              {nameOf(second)}
+              {second === board.dealer && <span className="mjb-oya small">親</span>} の点数
             </div>
-            {reminder(third)}
-            {hanGrid(choice2, setChoice2)}
+            {reminder(second)}
+            <HandPicker players={players} hand={hand2} ron onChange={setHand2} />
             <p className="mjb-note">本場と供託は {nameOf(loser)} から近い人（上家取り）が受け取ります。</p>
           </>
         )}
@@ -518,7 +646,13 @@ function ScoreDialog({
         )}
 
         <div className="mjb-result">
-          {result ? result.text : double && choice !== null ? `${nameOf(third)} の翻を選んでください` : '翻を選んでください'}
+          {result
+            ? result.text
+            : double && p1
+              ? `${nameOf(second)} の点数を選んでください`
+              : players === 4 && hand.choice !== null
+                ? '符を選んでください'
+                : '翻を選んでください'}
         </div>
         <div className="mjb-dialog-actions">
           <button className="mjb-btn ghost" onClick={onCancel}>
@@ -545,14 +679,18 @@ function DrawDialog({
   onCancel: () => void
   onApply: (tenpai: boolean[]) => void
 }) {
-  const [tenpai, setTenpai] = useState(SEATS.map(() => false))
+  const players = playersOf(board)
+  const [tenpai, setTenpai] = useState(seatsOf(players).map(() => false))
   const n = tenpai.filter(Boolean).length
+  const deltas = notenDeltas(players, tenpai)
+  const up = deltas.find(d => d > 0) ?? 0
+  const down = deltas.find(d => d < 0) ?? 0
   return (
     <div className="mjb-overlay" onClick={onCancel}>
       <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
         <div className="mjb-dialog-title">流局：テンパイの人を選ぶ</div>
         <div className="mjb-list">
-          {SEATS.map(seat => (
+          {seatsOf(players).map(seat => (
             <button
               key={seat}
               className={`mjb-pill wide ${tenpai[seat] ? 'on' : ''}`}
@@ -563,7 +701,9 @@ function DrawDialog({
           ))}
         </div>
         <div className="mjb-result">
-          {n === 0 || n === PLAYERS ? '点数の移動なし' : `テンパイ +${formatPoints((PLAYERS - n) * NOTEN_EACH)}  ノーテン −${formatPoints(n * NOTEN_EACH)}`}
+          {n === 0 || n === players
+            ? '点数の移動なし'
+            : `テンパイ +${formatPoints(up)}  ノーテン −${formatPoints(-down)}`}
           {tenpai[board.dealer] ? '　親は続く' : '　親が流れる'}
         </div>
         <div className="mjb-dialog-actions">
@@ -591,17 +731,24 @@ function OtherDialog({
   onCancel: () => void
   onApply: (next: BoardState) => void
 }) {
+  const players = playersOf(board)
   const [chombo, setChombo] = useState<number | null>(null)
-  const chomboText =
-    chombo === null
-      ? 'チョンボした人を選んでください'
-      : `${nameOf(chombo)} が2人に ${formatPoints(CHOMBO_EACH)} ずつ払う`
+  let chomboText = 'チョンボした人を選んでください'
+  if (chombo !== null) {
+    const gains = chomboGains(board, chombo)
+    const parts = seatsOf(players)
+      .filter(s => s !== chombo)
+      .map(s => `${nameOf(s)} ${formatPoints(gains[s])}`)
+    chomboText = `${nameOf(chombo)} が払う：${parts.join('、')}`
+  }
   return (
     <div className="mjb-overlay" onClick={onCancel}>
       <div className="mjb-dialog" onClick={e => e.stopPropagation()}>
-        <div className="mjb-dialog-title">チョンボ（2人に4,000ずつ）</div>
+        <div className="mjb-dialog-title">
+          {players === 3 ? 'チョンボ（2人に4,000ずつ）' : 'チョンボ（満貫払い）'}
+        </div>
         <div className="mjb-list">
-          {SEATS.map(seat => (
+          {seatsOf(players).map(seat => (
             <button
               key={seat}
               className={`mjb-pill wide ${chombo === seat ? 'on' : ''}`}
@@ -652,16 +799,18 @@ function RecordDialog({
   onChange: (next: BoardState) => void
   onOpenLedger?: () => void
 }) {
-  const [rules, setRules] = useState<ScoreRules>(loadRules)
+  const players = playersOf(board)
+  const mode = modeOf(players)
+  const [rules, setRules] = useState<ScoreRules>(() => loadRules(players))
   const [done, setDone] = useState(false)
   const result = finalResult(board, rules)
-  const order = SEATS.slice().sort((a, b) => result.ranks[a] - result.ranks[b])
+  const order = seatsOf(players).sort((a, b) => result.ranks[a] - result.ranks[b])
   const missingName = board.names.some(n => n.trim() === '')
   const umaSunk = rules.umaSunk ?? rules.uma
   const floats = secondFloats(board, rules)
   const umaOff = [rules.uma, umaSunk].some(u => u.reduce((a, b) => a + b, 0) !== 0)
   const umaRow = (key: 'uma' | 'umaSunk', values: number[], label: string, active: boolean) => (
-    <div className={`mjb-uma-row ${active ? 'active' : ''}`}>
+    <div className={`mjb-uma-row ${active && rules.umaSunk ? 'active' : ''}`}>
       <span className="mjb-uma-label">{label}</span>
       {values.map((v, i) => (
         <input
@@ -672,7 +821,7 @@ function RecordDialog({
           onChange={e =>
             updateRules({
               ...rules,
-              umaSunk,
+              ...(rules.umaSunk ? { umaSunk } : {}),
               [key]: values.map((x, j) => (j === i ? Number(e.target.value) || 0 : x)),
             })
           }
@@ -684,7 +833,7 @@ function RecordDialog({
   const updateRules = (next: ScoreRules) => {
     setRules(next)
     try {
-      localStorage.setItem(RULES_KEY, JSON.stringify(next))
+      localStorage.setItem(mode.key, JSON.stringify(next))
     } catch {
       // ignore
     }
@@ -705,7 +854,7 @@ function RecordDialog({
           <button
             className="mjb-btn primary"
             onClick={() => {
-              onChange(newBoard(board.startPoints, board.names))
+              onChange(newBoard(board.startPoints, board.names, players))
               onClose()
             }}
           >
@@ -772,13 +921,13 @@ function RecordDialog({
           />
         </div>
 
-        <div className="mjb-dialog-sub">ウマ（1000点単位：1位 / 2位 / 3位）</div>
+        <div className="mjb-dialog-sub">ウマ（1000点単位：1位から順に）</div>
         <div className="mjb-row">
-          {UMA_PRESETS.map(p => (
+          {mode.presets.map(p => (
             <button
               key={p.label}
               className={`mjb-pill ${
-                rules.uma.join() === p.uma.join() && umaSunk.join() === p.umaSunk.join() ? 'on' : ''
+                rules.uma.join() === p.uma.join() && (!p.umaSunk || umaSunk.join() === p.umaSunk.join()) ? 'on' : ''
               }`}
               onClick={() => updateRules({ ...rules, uma: p.uma, umaSunk: p.umaSunk })}
             >
@@ -786,11 +935,17 @@ function RecordDialog({
             </button>
           ))}
         </div>
-        {umaRow('uma', rules.uma, `2着が${formatPoints(rules.returnPoints)}以上`, floats)}
-        {umaRow('umaSunk', umaSunk, `2着が${formatPoints(rules.returnPoints)}未満`, !floats)}
+        {rules.umaSunk ? (
+          <>
+            {umaRow('uma', rules.uma, `2着が${formatPoints(rules.returnPoints)}以上`, floats)}
+            {umaRow('umaSunk', umaSunk, `2着が${formatPoints(rules.returnPoints)}未満`, !floats)}
+          </>
+        ) : (
+          umaRow('uma', rules.uma, '', true)
+        )}
         {umaOff && <p className="mjb-warn">ウマの合計が 0 になっていない行があります。</p>}
         {missingName && (
-          <p className="mjb-warn">設定で3人の名前を入れてください。収支計算の列とは名前で合わせます。</p>
+          <p className="mjb-warn">設定で{players}人の名前を入れてください。収支計算の列とは名前で合わせます。</p>
         )}
         {board.recorded && <p className="mjb-warn">この半荘はもう記録しています。もう一度記録すると2行入ります。</p>}
 
@@ -818,10 +973,14 @@ function SettingsDialog({
   onChange: (next: BoardState) => void
 }) {
   // 名前を打つたびに履歴に積まないよう、名前は閉じるときにまとめて反映する
+  const players = playersOf(board)
+  const labels = seatLabels(players)
   const [names, setNames] = useState(board.names)
   const [start, setStart] = useState(board.startPoints)
+  // 新しく始めるときの人数
+  const [nextPlayers, setNextPlayers] = useState(players)
   const [confirmReset, setConfirmReset] = useState(false)
-  const [adjust, setAdjust] = useState<string[]>(SEATS.map(() => ''))
+  const [adjust, setAdjust] = useState<string[]>(seatsOf(players).map(() => ''))
   const past = usePastPlayers('mahjong-sheet-past-players', board.names)
   const activeCol = useRef<number | null>(null)
 
@@ -845,10 +1004,10 @@ function SettingsDialog({
       <div className="mjb-dialog settings" onClick={e => e.stopPropagation()}>
         <div className="mjb-dialog-title">設定</div>
 
-        <div className="mjb-dialog-sub">名前（手前 → 右 → 左 の順に打つ）・点数の手直し</div>
+        <div className="mjb-dialog-sub">名前（{labels.join(' → ')} の順に打つ）・点数の手直し</div>
         <PastPlayersBar list={past.list} used={names} onPick={pick} onForget={past.forget} />
         <div className="mjb-names">
-          {SEAT_LABELS.map((label, i) => (
+          {labels.map((label, i) => (
             <label key={i} className="mjb-name-row">
               <span className="mjb-name-label">{label}</span>
               <input
@@ -894,14 +1053,14 @@ function SettingsDialog({
             ))}
           </select>
           <select value={board.kyoku} onChange={e => set({ kyoku: Number(e.target.value) })}>
-            {[1, 2, 3].map(k => (
+            {seatsOf(players).map(i => i + 1).map(k => (
               <option key={k} value={k}>
                 {k}局
               </option>
             ))}
           </select>
           <select value={board.dealer} onChange={e => set({ dealer: Number(e.target.value) })}>
-            {SEAT_LABELS.map((l, i) => (
+            {labels.map((l, i) => (
               <option key={i} value={i}>
                 親：{names[i].trim() || l}
               </option>
@@ -929,6 +1088,21 @@ function SettingsDialog({
 
         <div className="mjb-dialog-sub">新しく始める</div>
         <div className="mjb-row">
+          <span className="mjb-row-label">人数</span>
+          {[3, 4].map(n => (
+            <button
+              key={n}
+              className={`mjb-pill ${nextPlayers === n ? 'on' : ''}`}
+              onClick={() => {
+                setNextPlayers(n)
+                setStart(modeRules(n).startPoints)
+              }}
+            >
+              {n}人
+            </button>
+          ))}
+        </div>
+        <div className="mjb-row">
           <span className="mjb-row-label">持ち点</span>
           <select value={start} onChange={e => setStart(Number(e.target.value))}>
             {[35000, 40000, 30000, 25000].map(p => (
@@ -942,7 +1116,7 @@ function SettingsDialog({
               <button
                 className="mjb-btn danger"
                 onClick={() => {
-                  onChange(newBoard(start, names))
+                  onChange(newBoard(start, names, nextPlayers))
                   setConfirmReset(false)
                   onClose()
                 }}

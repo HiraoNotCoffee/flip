@@ -386,7 +386,7 @@ function App() {
             page === 'flip' ? 'Texas Holdem Flipout' :
             page === 'chip' ? 'Chip Calculator' :
             page === 'mjledger' ? '麻雀収支計算' :
-            page === 'mjboard' ? '三麻 点数管理' :
+            page === 'mjboard' ? '麻雀 点数管理' :
             page === 'mjtable' ? '麻雀点数表' :
             page === 'mjwaits' ? '麻雀多面張チェッカー' :
             page === 'shotclock' ? 'Shot Clock' :
@@ -477,7 +477,7 @@ function App() {
               className={`menu-item ${page === 'mjboard' ? 'active' : ''}`}
               onClick={() => selectPage('mjboard')}
             >
-              三麻 点数管理
+              麻雀 点数管理
             </button>
             <button
               className={`menu-item ${page === 'mjtable' ? 'active' : ''}`}
