@@ -599,3 +599,17 @@
 .mjb.four .mjb-points {
   font-size: clamp(1.4rem, 13cqmin, 2.8rem);
 }
+
+/* 東1局の始まりだけ出る人数の切り替え */
+.mjb-count-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+  max-width: 220px;
+}
+
+.mjb-count-switch .mjb-pill {
+  padding: 8px 4px;
+  font-size: 0.85rem;
+}

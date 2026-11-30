@@ -298,6 +298,19 @@ export function MahjongBoard({ onOpenLedger }: { onOpenLedger?: () => void }) {
           </div>
         )}
         {mode.kind === 'idle' && isFreshStart(board) && (
+          <div className="mjb-count-switch">
+            {[3, 4].map(n => (
+              <button
+                key={n}
+                className={`mjb-pill ${players === n ? 'on' : ''}`}
+                onClick={() => players !== n && commit(newBoard(modeRules(n).startPoints, board.names, n))}
+              >
+                {n}人打ち
+              </button>
+            ))}
+          </div>
+        )}
+        {mode.kind === 'idle' && isFreshStart(board) && (
           <button className="mjb-btn dealer-pick" onClick={() => setMode({ kind: 'pickDealer' })}>
             親を選ぶ（今は {board.names[board.dealer].trim() || seatLabels(players)[board.dealer]}）
           </button>
@@ -1075,6 +1088,30 @@ function SettingsDialog({
       <div className="mjb-dialog settings" onClick={e => e.stopPropagation()}>
         <div className="mjb-dialog-title">設定</div>
 
+        <div className="mjb-dialog-sub">人数（今は {players}人打ち）</div>
+        <div className="mjb-row">
+          {[3, 4].map(n => (
+            <button key={n} className={`mjb-pill ${nextPlayers === n ? 'on' : ''}`} onClick={() => setNextPlayers(n)}>
+              {n}人打ち
+            </button>
+          ))}
+        </div>
+        {nextPlayers !== players && (
+          <>
+            <button
+              className="mjb-btn danger"
+              onClick={() => {
+                onChange(newBoard(modeRules(nextPlayers).startPoints, names, nextPlayers))
+                past.remember(names)
+                onClose()
+              }}
+            >
+              {nextPlayers}人打ちで東1局から始める
+            </button>
+            <p className="mjb-note">今の点数はリセットされます（「戻す」で元に戻せます）。</p>
+          </>
+        )}
+
         <div className="mjb-dialog-sub">名前（{labels.join(' → ')} の順に打つ）・点数の手直し</div>
         <PastPlayersBar list={past.list} used={names} onPick={pick} onForget={past.forget} />
         <div className="mjb-names">
@@ -1159,21 +1196,6 @@ function SettingsDialog({
 
         <div className="mjb-dialog-sub">新しく始める</div>
         <div className="mjb-row">
-          <span className="mjb-row-label">人数</span>
-          {[3, 4].map(n => (
-            <button
-              key={n}
-              className={`mjb-pill ${nextPlayers === n ? 'on' : ''}`}
-              onClick={() => {
-                setNextPlayers(n)
-                setStart(modeRules(n).startPoints)
-              }}
-            >
-              {n}人
-            </button>
-          ))}
-        </div>
-        <div className="mjb-row">
           <span className="mjb-row-label">持ち点</span>
           <select value={start} onChange={e => setStart(Number(e.target.value))}>
             {[35000, 40000, 30000, 25000].map(p => (
@@ -1187,7 +1209,7 @@ function SettingsDialog({
               <button
                 className="mjb-btn danger"
                 onClick={() => {
-                  onChange(newBoard(start, names, nextPlayers))
+                  onChange(newBoard(start, names, players))
                   setConfirmReset(false)
                   onClose()
                 }}
